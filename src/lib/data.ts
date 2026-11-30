@@ -1,7 +1,22 @@
 import type { AppState } from "../types";
 import { todayISO } from "./format";
 
+// The Android shell has no browser download manager, so it receives exports directly.
+const androidBridge = () =>
+  (window as Window & { LedgerAndroid?: { saveFile(name: string, mime: string, base64: string): void } })
+    .LedgerAndroid;
+
 export function downloadFile(filename: string, content: string, mime: string): void {
+  const bridge = androidBridge();
+  if (bridge) {
+    const bytes = new TextEncoder().encode(content);
+    let binary = "";
+    bytes.forEach((byte) => {
+      binary += String.fromCharCode(byte);
+    });
+    bridge.saveFile(filename, mime, btoa(binary));
+    return;
+  }
   const blob = new Blob([content], { type: mime });
   const url = URL.createObjectURL(blob);
   const link = document.createElement("a");

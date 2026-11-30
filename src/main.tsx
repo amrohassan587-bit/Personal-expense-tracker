@@ -4,8 +4,10 @@ import App from "./App";
 import "./styles.css";
 import "./pages.css";
 
-// The service worker only ships in the production build so dev stays uncached.
-if (import.meta.env.PROD && "serviceWorker" in navigator) {
+// The service worker only ships in the production build so dev stays uncached, and it is
+// skipped inside the Android shell, which already ships its assets with the app.
+const packagedApp = "LedgerAndroid" in window;
+if (import.meta.env.PROD && !packagedApp && "serviceWorker" in navigator) {
   window.addEventListener("load", () => {
     navigator.serviceWorker.register("/sw.js").catch(() => {});
   });

@@ -51,6 +51,9 @@ export function InstallApp() {
     setPrompt(null);
   };
 
+  // Nothing to install when the page is already running inside the Android app.
+  if ("LedgerAndroid" in window) return null;
+
   return (
     <Card className="panel install-panel">
       <div className="panel-head">
