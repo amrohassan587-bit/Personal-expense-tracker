@@ -6,11 +6,35 @@ A local-first personal expense tracker with a smooth, Apple-inspired interface. 
 
 | | |
 | --- | --- |
-| **Open the website** | https://ledger-expense-tracker-vvaiic-preview.freebuff.site |
+| **Open the website** | https://ledger-expense-tracker-vvaiic.freebuff.site |
 | **Install as an app** | Open the link above, then use your browser's **Install app** / Share → **Add to Home Screen** |
 | **Download the source** | https://github.com/amrohassan587-bit/Personal-expense-tracker/archive/refs/heads/main.zip |
 
 The website and the installed app are the same build — installing it just adds an icon, full-screen launch and offline support. Your data is stored on your own device.
+
+## Screenshots
+
+Taken from the live app above with its bundled demo data (November 2026).
+
+### Overview
+
+![Overview dashboard with balance, monthly totals, cash flow chart and spending breakdown](docs/screenshots/overview.png)
+
+### Transactions
+
+![Transaction list with search, type filters, account and category dropdowns](docs/screenshots/transactions.png)
+
+### Budgets
+
+![Budget cards with progress rings and over-budget states](docs/screenshots/budgets.png)
+
+### Insights
+
+![Insights page with income vs spending chart, category ranking and spending rhythm](docs/screenshots/insights.png)
+
+### Goals
+
+![Savings goals with contribution progress](docs/screenshots/goals.png)
 
 ## Features
 
