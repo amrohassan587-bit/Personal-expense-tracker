@@ -2,6 +2,16 @@
 
 A local-first personal expense tracker with a smooth, Apple-inspired interface. It runs as a website and installs as an app on phones and desktops. All data stays in the browser, so there is nothing to sign up for and no server involved.
 
+## Live site & download
+
+| | |
+| --- | --- |
+| **Open the website** | https://ledger-expense-tracker-vvaiic-preview.freebuff.site |
+| **Install as an app** | Open the link above, then use your browser's **Install app** / Share → **Add to Home Screen** |
+| **Download the source** | https://github.com/amrohassan587-bit/Personal-expense-tracker/archive/refs/heads/main.zip |
+
+The website and the installed app are the same build — installing it just adds an icon, full-screen launch and offline support. Your data is stored on your own device.
+
 ## Features
 
 - **Overview** — balance, monthly spending, income and savings rate, six-month cash flow, category breakdown, recent activity, budget/bill/goal summaries.
