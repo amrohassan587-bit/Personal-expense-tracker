@@ -1,0 +1,9 @@
+.install-panel {
+  align-self: start;
+}
+
+.install-hint {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}

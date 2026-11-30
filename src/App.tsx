@@ -84,9 +84,14 @@ const PAGE_SUBTITLES: Record<Page, string> = {
 
 function Shell() {
   const { state } = useStore();
-  const [page, setPage] = useState<Page>("overview");
+  const [page, setPage] = useState<Page>(() => {
+    const requested = new URLSearchParams(window.location.search).get("page");
+    return NAV.some((item) => item.id === requested) ? (requested as Page) : "overview";
+  });
   const [month, setMonth] = useState(currentMonthKey());
-  const [editorOpen, setEditorOpen] = useState(false);
+  const [editorOpen, setEditorOpen] = useState(
+    () => new URLSearchParams(window.location.search).get("new") === "1",
+  );
   const [editing, setEditing] = useState<Transaction | null>(null);
   const [moreOpen, setMoreOpen] = useState(false);
   const currency = state.settings.currency;

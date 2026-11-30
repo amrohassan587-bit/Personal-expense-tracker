@@ -25,6 +25,7 @@ import {
   Sheet,
   useToast,
 } from "../components/ui";
+import { InstallApp } from "../components/InstallApp";
 import { CategoryIcon, ICON_NAMES } from "../components/CategoryIcon";
 import { ACCOUNT_KINDS, COLORS } from "../lib/colors";
 
@@ -343,6 +344,8 @@ export function Settings() {
             {state.categories.length} categories · {state.accounts.length} accounts
           </p>
         </Card>
+
+        <InstallApp />
       </div>
 
       <Sheet
