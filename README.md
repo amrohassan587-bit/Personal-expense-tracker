@@ -36,6 +36,14 @@ Taken from the live app above with its bundled demo data (November 2026).
 
 ![Savings goals with contribution progress](docs/screenshots/goals.png)
 
+### On your phone
+
+The same build, installed as an app — the bottom tab bar, floating action button and full-screen layout.
+
+<p align="center">
+  <img src="docs/screenshots/overview-mobile.png" alt="Ledger running on a phone in full screen with the bottom tab bar" width="320" />
+</p>
+
 ## Features
 
 - **Overview** — balance, monthly spending, income and savings rate, six-month cash flow, category breakdown, recent activity, budget/bill/goal summaries.
