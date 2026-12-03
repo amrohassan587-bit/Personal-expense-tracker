@@ -6,6 +6,7 @@
   "start_url": "/",
   "scope": "/",
   "display": "standalone",
+  "display_override": ["window-controls-overlay", "standalone"],
   "orientation": "portrait-primary",
   "background_color": "#f5f5f7",
   "theme_color": "#f5f5f7",
@@ -22,8 +23,19 @@
     { "src": "/apple-touch-icon.png", "sizes": "180x180", "type": "image/png" }
   ],
   "shortcuts": [
-    { "name": "Add transaction", "url": "/?new=1", "icons": [{ "src": "/icon-192.png", "sizes": "192x192" }] },
+    { "name": "Add expense", "short_name": "Add", "url": "/?new=1", "icons": [{ "src": "/icon-192.png", "sizes": "192x192" }] },
     { "name": "Budgets", "url": "/?page=budgets" },
+    { "name": "Bills & subscriptions", "url": "/?page=recurring" },
     { "name": "Goals", "url": "/?page=goals" }
-  ]
+  ],
+  "share_target": {
+    "action": "/share",
+    "method": "POST",
+    "enctype": "multipart/form-data",
+    "params": {
+      "title": "title",
+      "text": "text",
+      "url": "url"
+    }
+  }
 }

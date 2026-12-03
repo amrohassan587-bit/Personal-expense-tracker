@@ -1,4 +1,6 @@
 export type TxType = "expense" | "income";
+/** Transactions can also move money between two of the user's own accounts. */
+export type TxKind = TxType | "transfer";
 
 export type AccountKind = "checking" | "savings" | "credit" | "cash";
 
@@ -18,15 +20,28 @@ export interface Category {
   color: string;
 }
 
+/** One leg of a split transaction. The legs add up to the transaction amount. */
+export interface Split {
+  categoryId: string;
+  amount: number;
+}
+
 export interface Transaction {
   id: string;
-  type: TxType;
+  type: TxKind;
   amount: number;
   categoryId: string;
   accountId: string;
   date: string;
   note: string;
   recurringId?: string;
+  /** Destination account for `type: "transfer"`. */
+  toAccountId?: string;
+  /** Optional category breakdown for a single expense. */
+  splits?: Split[];
+  tags?: string[];
+  /** Stable hash from a statement import, used to skip duplicates. */
+  externalId?: string;
 }
 
 export interface Budget {
@@ -61,9 +76,14 @@ export interface Settings {
   currency: string;
   theme: "light" | "dark" | "system";
   name: string;
+  /** Keep rolling local snapshots so a cleared browser never loses the ledger. */
+  autoBackup: boolean;
+  lastExportAt?: string;
 }
 
 export interface AppState {
+  /** Bumped whenever the stored shape changes; see `migrateState` in store.tsx. */
+  schemaVersion: number;
   settings: Settings;
   accounts: Account[];
   categories: Category[];

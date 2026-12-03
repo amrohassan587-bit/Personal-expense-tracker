@@ -1,4 +1,5 @@
 import { motion } from "framer-motion";
+import { ArrowLeftRight, SplitSquareHorizontal } from "lucide-react";
 import type { Transaction } from "../types";
 import { useStore } from "../lib/store";
 import { formatMoney } from "../lib/format";
@@ -18,8 +19,17 @@ export function TransactionRow({
   const { state } = useStore();
   const category = state.categories.find((c) => c.id === tx.categoryId);
   const account = state.accounts.find((a) => a.id === tx.accountId);
-  const color = category?.color ?? "#8e8e93";
+  const destination = state.accounts.find((a) => a.id === tx.toAccountId);
+  const transfer = tx.type === "transfer";
+  const color = transfer ? "#8e8e93" : category?.color ?? "#8e8e93";
   const isIncome = tx.type === "income";
+  const splitCount = tx.splits?.length ?? 0;
+
+  const subtitle = transfer
+    ? `${account?.name ?? "Account"} → ${destination?.name ?? "Account"}`
+    : `${category?.name ?? "Uncategorised"}${account ? ` · ${account.name}` : ""}${
+        splitCount > 1 ? ` · split ${splitCount} ways` : ""
+      }`;
 
   return (
     <motion.button
@@ -35,18 +45,29 @@ export function TransactionRow({
         style={{ background: `${color}1f`, color }}
         aria-hidden="true"
       >
-        <CategoryIcon name={category?.icon ?? "tag"} size={17} />
+        {transfer ? (
+          <ArrowLeftRight size={17} />
+        ) : (
+          <CategoryIcon name={category?.icon ?? "tag"} size={17} />
+        )}
       </span>
       <span className="tx-main">
-        <span className="tx-title">{tx.note || category?.name || "Transaction"}</span>
+        <span className="tx-title">
+          {tx.note || (transfer ? "Transfer" : category?.name) || "Transaction"}
+          {splitCount > 1 && (
+            <span className="tx-badge" title="Split transaction">
+              <SplitSquareHorizontal size={11} /> {splitCount}
+            </span>
+          )}
+        </span>
         <span className="tx-sub">
-          {category?.name}
-          {account ? ` · ${account.name}` : ""}
+          {subtitle}
           {showDate ? ` · ${tx.date}` : ""}
+          {transfer ? " · transfer" : ""}
         </span>
       </span>
-      <span className={`tx-amount ${isIncome ? "is-income" : ""}`}>
-        {isIncome ? "+" : "−"}
+      <span className={`tx-amount ${isIncome ? "is-income" : ""} ${transfer ? "is-transfer" : ""}`}>
+        {isIncome ? "+" : transfer ? "" : "−"}
         {formatMoney(tx.amount, state.settings.currency)}
       </span>
     </motion.button>

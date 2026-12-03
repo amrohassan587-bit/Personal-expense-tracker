@@ -27,6 +27,7 @@ import {
   budgetRows,
   monthlySeries,
   monthTransactions,
+  netEffect,
   savingsRate,
   spendWithCategories,
   sum,
@@ -66,9 +67,7 @@ export function Overview({
     const startKey = addMonthsToKey(monthKey, -5);
     const opening = sum(state.accounts.map((account) => account.openingBalance));
     const prior = sum(
-      state.transactions
-        .filter((tx) => monthOf(tx.date) < startKey)
-        .map((tx) => (tx.type === "income" ? tx.amount : -tx.amount)),
+      state.transactions.filter((tx) => monthOf(tx.date) < startKey).map(netEffect),
     );
     let running = opening + prior;
     return series.map((point) => {

@@ -69,8 +69,40 @@ public class MainActivity extends Activity {
 
         if (savedInstanceState == null) {
             web.loadUrl(START_URL);
+            handleShareIntent(getIntent());
         } else {
             web.restoreState(savedInstanceState);
+        }
+    }
+
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
+        handleShareIntent(intent);
+    }
+
+    /**
+     * Share Target: text shared from another app (a payment SMS, a receipt) opens
+     * the editor pre-filled with the note and, when one is found, the amount.
+     */
+    private void handleShareIntent(Intent intent) {
+        if (web == null || intent == null || !Intent.ACTION_SEND.equals(intent.getAction())) {
+            return;
+        }
+        String text = intent.getStringExtra(Intent.EXTRA_TEXT);
+        String subject = intent.getStringExtra(Intent.EXTRA_SUBJECT);
+        StringBuilder payload = new StringBuilder();
+        if (subject != null) payload.append(subject).append('\n');
+        if (text != null) payload.append(text);
+        String shared = payload.toString().trim();
+        if (shared.isEmpty()) return;
+        if (shared.length() > 280) shared = shared.substring(0, 280);
+        try {
+            String url = START_URL + "?new=1&share=" + java.net.URLEncoder.encode(shared, "UTF-8");
+            web.loadUrl(url);
+        } catch (Exception ignored) {
+            // Keep the normal start page if the share text cannot be encoded.
         }
     }
 

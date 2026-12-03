@@ -1,10 +1,11 @@
 import { useMemo, useState } from "react";
 import { motion } from "framer-motion";
-import { CalendarClock, Check, Pencil, Plus, Repeat, Trash2 } from "lucide-react";
+import { CalendarClock, Check, Pencil, Plus, Repeat, Sparkles, Trash2, TrendingUp } from "lucide-react";
 import type { Frequency, Recurring as RecurringItem, TxType } from "../types";
 import { useStore, uid } from "../lib/store";
 import { daysUntil, formatMoney, money0, relativeDue, todayISO } from "../lib/format";
 import { recurringMonthlyTotal, sum } from "../lib/compute";
+import { detectSubscriptions, type DetectedSubscription } from "../lib/detect";
 import {
   Button,
   Card,
@@ -45,6 +46,7 @@ export function Recurring() {
   const currency = state.settings.currency;
   const [draft, setDraft] = useState<RecurringItem | null>(null);
   const [amount, setAmount] = useState("");
+  const [dismissed, setDismissed] = useState<Set<string>>(new Set());
 
   const items = useMemo(
     () => [...state.recurring].sort((a, b) => Number(b.active) - Number(a.active) || a.nextDate.localeCompare(b.nextDate)),
@@ -59,6 +61,30 @@ export function Recurring() {
       .map((item) => item.amount),
   );
   const annual = monthly * 12;
+
+  const detected = useMemo(
+    () => detectSubscriptions(state).filter((item) => !dismissed.has(item.id)),
+    [state, dismissed],
+  );
+
+  const trackDetected = (item: DetectedSubscription) => {
+    dispatch({
+      type: "recurring/save",
+      item: {
+        id: uid("rec"),
+        name: item.name,
+        amount: item.amount,
+        type: "expense",
+        categoryId: item.categoryId,
+        accountId: item.accountId,
+        frequency: item.frequency,
+        nextDate: item.nextDate,
+        active: true,
+      },
+    });
+    setDismissed((current) => new Set(current).add(item.id));
+    toast(`${item.name} is now tracked`);
+  };
 
   const openNew = () => {
     const item = blankItem();
@@ -227,6 +253,65 @@ export function Recurring() {
           />
         )}
       </Card>
+
+      {detected.length > 0 && (
+        <Card className="panel">
+          <div className="panel-head">
+            <div>
+              <h2>Found in your history</h2>
+              <p>Repeating charges that aren't tracked yet</p>
+            </div>
+            <span className="pill pill--soft">
+              <Sparkles size={13} /> {detected.length} found
+            </span>
+          </div>
+          <div className="detected-list">
+            {detected.map((item) => (
+              <div className="detected-row" key={item.id}>
+                <span className="detected-icon">
+                  <Repeat size={16} />
+                </span>
+                <div className="detected-main">
+                  <strong>{item.name}</strong>
+                  <span>
+                    {item.occurrences} charges · {suffix[item.frequency]} · last {item.lastDate}
+                    {item.priceChange !== null && item.previousAmount !== undefined ? (
+                      <em className={item.priceChange > 0 ? "detected-up" : "detected-down"}>
+                        <TrendingUp size={11} />
+                        {item.priceChange > 0 ? "price up " : "price down "}
+                        {Math.abs(Math.round(item.priceChange * 100))}% from{" "}
+                        {formatMoney(item.previousAmount, currency)}
+                      </em>
+                    ) : null}
+                  </span>
+                </div>
+                <span className="detected-amount">
+                  {formatMoney(item.amount, currency)}
+                </span>
+                <div className="detected-actions">
+                  <Button size="sm" variant="soft" onClick={() => trackDetected(item)}>
+                    Track
+                  </Button>
+                  <button
+                    type="button"
+                    className="icon-btn"
+                    aria-label={`Dismiss ${item.name}`}
+                    onClick={() =>
+                      setDismissed((current) => new Set(current).add(item.id))
+                    }
+                  >
+                    <Trash2 size={15} />
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+          <p className="muted small">
+            Detected from repeated amounts and dates — nothing leaves your device. Tracking one
+            adds it to your bills and next-payment reminders.
+          </p>
+        </Card>
+      )}
 
       <Sheet
         open={!!draft}

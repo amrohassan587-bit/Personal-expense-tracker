@@ -14,12 +14,17 @@ import type {
   Goal,
   Recurring,
   Settings,
+  Split,
   Transaction,
 } from "../types";
 import { buildEmptyState, buildSeedState } from "./seed";
 import { addDays, addMonths, addYears, todayISO } from "./format";
+import { roundMoney } from "./money";
 
 const STORAGE_KEY = "ledger.state.v1";
+
+/** Bump when the persisted shape changes, and extend `normalizeState`. */
+export const SCHEMA_VERSION = 2;
 
 export function uid(prefix = "tx"): string {
   const random =
@@ -31,6 +36,7 @@ export function uid(prefix = "tx"): string {
 
 export type Action =
   | { type: "tx/add"; tx: Transaction }
+  | { type: "tx/addMany"; txs: Transaction[] }
   | { type: "tx/update"; tx: Transaction }
   | { type: "tx/remove"; id: string }
   | { type: "account/save"; account: Account }
@@ -47,11 +53,13 @@ export type Action =
   | { type: "category/add"; category: Category }
   | { type: "settings/update"; patch: Partial<Settings> }
   | { type: "data/replace"; state: AppState }
+  | { type: "data/merge"; state: Partial<AppState> }
   | { type: "data/load-demo" }
   | { type: "data/erase" };
 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 const FREQUENCIES: Recurring["frequency"][] = ["weekly", "monthly", "yearly"];
+const TX_KINDS: Transaction["type"][] = ["expense", "income", "transfer"];
 
 /** Numbers from stored or imported data can be missing, null or strings. */
 function finite(value: unknown, fallback = 0): number {
@@ -62,6 +70,28 @@ function finite(value: unknown, fallback = 0): number {
 const isDate = (value: unknown): value is string =>
   typeof value === "string" && DATE_RE.test(value);
 
+function normalizeSplits(raw: unknown): Split[] | undefined {
+  if (!Array.isArray(raw)) return undefined;
+  const splits = raw
+    .filter((item): item is Partial<Split> => !!item && typeof item === "object")
+    .filter((item) => !!item.categoryId && finite(item.amount) > 0)
+    .map((item) => ({ categoryId: item.categoryId as string, amount: roundMoney(finite(item.amount)) }));
+  return splits.length > 0 ? splits : undefined;
+}
+
+function normalizeTags(raw: unknown): string[] | undefined {
+  if (!Array.isArray(raw)) return undefined;
+  const tags = raw
+    .map((tag) => (typeof tag === "string" ? tag.trim().toLowerCase() : ""))
+    .filter((tag) => tag.length > 0 && tag.length <= 24)
+    .slice(0, 12);
+  return tags.length > 0 ? [...new Set(tags)] : undefined;
+}
+
+/**
+ * Validates and repairs persisted or imported state. Every field is optional in
+ * practice: this runs on old v1 backups, hand-edited JSON and statement imports.
+ */
 export function normalizeState(raw: unknown): AppState | null {
   if (!raw || typeof raw !== "object") return null;
   const value = raw as Partial<AppState>;
@@ -80,41 +110,60 @@ export function normalizeState(raw: unknown): AppState | null {
     .filter((a) => a && a.id && a.name)
     .map((a) => ({
       ...a,
-      openingBalance: finite(a.openingBalance),
+      openingBalance: roundMoney(finite(a.openingBalance)),
       kind: a.kind ?? "checking",
       color: a.color ?? "#0a84ff",
     }));
   const fallbackCategory = categories.find((c) => c.type === "expense")?.id ?? "";
   const fallbackAccount = accounts[0]?.id ?? "";
   return {
+    schemaVersion: SCHEMA_VERSION,
     settings: {
       currency: value.settings?.currency ?? base.settings.currency,
       theme: value.settings?.theme ?? base.settings.theme,
       name: value.settings?.name ?? base.settings.name,
+      autoBackup: value.settings?.autoBackup !== false,
+      lastExportAt: value.settings?.lastExportAt,
     },
     categories,
     accounts,
     transactions: value.transactions
       .filter((t) => t && t.id && isDate(t.date))
-      .map((t) => ({
-        ...t,
-        amount: Math.abs(finite(t.amount)),
-        note: typeof t.note === "string" ? t.note : "",
-        type: t.type === "income" ? "income" : "expense",
-        categoryId: t.categoryId ?? fallbackCategory,
-        accountId: t.accountId ?? fallbackAccount,
-      })),
+      .map((t) => {
+        const type = TX_KINDS.includes(t.type) ? t.type : "expense";
+        const transfer = type === "transfer";
+        return {
+          id: t.id,
+          type,
+          amount: Math.abs(roundMoney(finite(t.amount))),
+          note: typeof t.note === "string" ? t.note : "",
+          categoryId: t.categoryId ?? fallbackCategory,
+          accountId: accounts.some((a) => a.id === t.accountId)
+            ? t.accountId
+            : fallbackAccount,
+          date: t.date,
+          toAccountId: transfer
+            ? accounts.some((a) => a.id === t.toAccountId)
+              ? t.toAccountId
+              : accounts.find((a) => a.id !== t.accountId)?.id
+            : undefined,
+          recurringId: typeof t.recurringId === "string" ? t.recurringId : undefined,
+          splits: transfer ? undefined : normalizeSplits(t.splits),
+          tags: normalizeTags(t.tags),
+          externalId: typeof t.externalId === "string" ? t.externalId : undefined,
+        };
+      }),
     budgets: Array.isArray(value.budgets)
       ? value.budgets
           .filter((b) => b && b.categoryId && finite(b.amount) > 0)
-          .map((b) => ({ ...b, amount: finite(b.amount) }))
+          .map((b) => ({ ...b, amount: roundMoney(finite(b.amount)) }))
       : [],
     recurring: Array.isArray(value.recurring)
       ? value.recurring
           .filter((r) => r && r.id && r.name && isDate(r.nextDate))
           .map((r) => ({
             ...r,
-            amount: finite(r.amount),
+            amount: roundMoney(finite(r.amount)),
             type: r.type === "income" ? "income" : "expense",
             frequency: FREQUENCIES.includes(r.frequency) ? r.frequency : "monthly",
             categoryId: r.categoryId ?? fallbackCategory,
@@ -127,8 +176,8 @@ export function normalizeState(raw: unknown): AppState | null {
           .filter((g) => g && g.id && g.name)
           .map((g) => ({
             ...g,
-            target: Math.max(0, finite(g.target)),
-            saved: Math.max(0, finite(g.saved)),
+            target: Math.max(0, roundMoney(finite(g.target))),
+            saved: Math.max(0, roundMoney(finite(g.saved))),
             color: g.color ?? "#0a84ff",
           }))
       : [],
@@ -139,10 +188,19 @@ function loadState(): AppState {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
     if (!raw) return buildSeedState();
-    return normalizeState(JSON.parse(raw)) ?? buildSeedState();
+    const parsed = normalizeState(JSON.parse(raw));
+    if (parsed) return parsed;
   } catch {
-    return buildSeedState();
+    /* fall through to the corrupt-data copy below */
   }
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY);
+    // Keep the unreadable payload instead of silently throwing the ledger away.
+    if (raw) localStorage.setItem(`ledger.state.unreadable.${Date.now()}`, raw);
+  } catch {
+    /* storage may be unavailable */
+  }
+  return buildSeedState();
 }
 
 function advanceRecurring(dateISO: string, frequency: Recurring["frequency"]): string {
@@ -151,10 +209,19 @@ function advanceRecurring(dateISO: string, frequency: Recurring["frequency"]): s
   return addMonths(dateISO, 1);
 }
 
+/** Adds records by id: existing entries win, new ones are appended. */
+function mergeById<T extends { id: string }>(current: T[], incoming: T[] | undefined): T[] {
+  if (!incoming || incoming.length === 0) return current;
+  const seen = new Set(current.map((item) => item.id));
+  return [...current, ...incoming.filter((item) => item && item.id && !seen.has(item.id))];
+}
+
 function reducer(state: AppState, action: Action): AppState {
   switch (action.type) {
     case "tx/add":
       return { ...state, transactions: [action.tx, ...state.transactions] };
+    case "tx/addMany":
+      return { ...state, transactions: [...action.txs, ...state.transactions] };
     case "tx/update":
       return {
         ...state,
@@ -175,7 +242,9 @@ function reducer(state: AppState, action: Action): AppState {
       return {
         ...state,
         accounts: state.accounts.filter((a) => a.id !== action.id),
-        transactions: state.transactions.filter((t) => t.accountId !== action.id),
+        transactions: state.transactions.filter(
+          (t) => t.accountId !== action.id && t.toAccountId !== action.id,
+        ),
         recurring: state.recurring.filter((r) => r.accountId !== action.id),
       };
     case "budget/set": {
@@ -206,7 +275,7 @@ function reducer(state: AppState, action: Action): AppState {
       return {
         ...state,
         goals: state.goals.map((g) =>
-          g.id === action.id ? { ...g, saved: Math.max(0, g.saved + action.amount) } : g,
+          g.id === action.id ? { ...g, saved: Math.max(0, roundMoney(g.saved + action.amount)) } : g,
         ),
       };
     case "recurring/save": {
@@ -254,6 +323,25 @@ function reducer(state: AppState, action: Action): AppState {
       return { ...state, settings: { ...state.settings, ...action.patch } };
     case "data/replace":
       return action.state;
+    case "data/merge": {
+      const incoming = action.state;
+      return {
+        ...state,
+        categories: mergeById(state.categories, incoming.categories),
+        accounts: mergeById(state.accounts, incoming.accounts),
+        transactions: mergeById(state.transactions, incoming.transactions),
+        budgets: [
+          ...state.budgets,
+          ...(incoming.budgets ?? []).filter(
+            (b) => b && !state.budgets.some((own) => own.categoryId === b.categoryId),
+          ),
+        ],
+        recurring: mergeById(state.recurring, incoming.recurring),
+        goals: mergeById(state.goals, incoming.goals),
+        // Keep the local name and theme for records the user already had.
+        settings: state.settings,
+      };
+    }
     case "data/load-demo":
       return buildSeedState();
     case "data/erase":
@@ -291,3 +379,5 @@ export function useStore(): StoreValue {
   if (!value) throw new Error("useStore must be used inside StoreProvider");
   return value;
 }
+
+export { STORAGE_KEY, mergeById };

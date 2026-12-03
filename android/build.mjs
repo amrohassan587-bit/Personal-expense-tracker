@@ -7,7 +7,16 @@
  * (JAVA_HOME / ANDROID_HOME, or ~/tools/jdk-* and ~/android-sdk).
  */
 import { execFileSync, spawnSync } from "node:child_process";
-import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs";
+import {
+  copyFileSync,
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
 import { homedir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -19,8 +28,9 @@ const build = path.join(android, "build");
 const appDir = path.join(android, "app");
 const pkgFile = JSON.parse(readFileSync(path.join(root, "package.json"), "utf8"));
 const versionName = process.env.LEDGER_VERSION || pkgFile.version;
-const versionCode = process.env.LEDGER_VERSION_CODE || "1";
+const versionCode = process.env.LEDGER_VERSION_CODE || "2";
 const keyPass = process.env.LEDGER_KEY_PASS || "ledger-local";
+const keyAlias = process.env.LEDGER_KEY_ALIAS || "ledger";
 
 const findJavaHome = () => {
   if (process.env.JAVA_HOME && existsSync(path.join(process.env.JAVA_HOME, "bin", "javac"))) {
@@ -153,7 +163,20 @@ const aligned = path.join(build, "aligned.apk");
 run(tool("zipalign"), ["-f", "-p", "4", unsigned, aligned]);
 
 const signingDir = path.join(android, "signing");
-const keystore = path.join(signingDir, "ledger.jks");
+const keystore = process.env.LEDGER_KEYSTORE_PATH
+  ? path.resolve(root, process.env.LEDGER_KEYSTORE_PATH)
+  : path.join(signingDir, "ledger.jks");
+
+// A keystore restored from CI secrets keeps the same app identity across machines,
+// so an update can install over the previous build.
+if (!existsSync(keystore)) {
+  if (process.env.LEDGER_KEYSTORE_BASE64) {
+    mkdirSync(path.dirname(keystore), { recursive: true });
+    writeFileSync(keystore, Buffer.from(process.env.LEDGER_KEYSTORE_BASE64, "base64"));
+    console.log(`• restored the signing keystore from LEDGER_KEYSTORE_BASE64`);
+  }
+}
+
 if (!existsSync(keystore)) {
   mkdirSync(signingDir, { recursive: true });
   console.log("• generating a local signing key (android/signing/ledger.jks, not committed)");
@@ -162,7 +185,7 @@ if (!existsSync(keystore)) {
     "-keystore",
     keystore,
     "-alias",
-    "ledger",
+    keyAlias,
     "-keyalg",
     "RSA",
     "-keysize",
@@ -187,7 +210,7 @@ run(tool("apksigner"), [
   "--ks",
   keystore,
   "--ks-key-alias",
-  "ledger",
+  keyAlias,
   "--ks-pass",
   `pass:${keyPass}`,
   "--key-pass",
@@ -202,5 +225,10 @@ run(tool("apksigner"), [
 ]);
 run(tool("apksigner"), ["verify", "--min-sdk-version", "29", apk]);
 
+// A stable filename means the README / in-app link always serves the newest build.
+const latestApk = path.join(releaseDir, "ledger-latest.apk");
+copyFileSync(apk, latestApk);
+
 const size = (statSync(apk).size / (1024 * 1024)).toFixed(2);
 console.log(`\n✓ ${path.relative(root, apk)} (${size} MB)`);
+console.log(`✓ ${path.relative(root, latestApk)} (latest build link)`);

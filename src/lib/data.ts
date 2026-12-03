@@ -1,5 +1,6 @@
 import type { AppState } from "../types";
 import { todayISO } from "./format";
+import { encryptJSON } from "./crypto";
 
 // The Android shell has no browser download manager, so it receives exports directly.
 const androidBridge = () =>
@@ -36,11 +37,17 @@ export function exportJSON(state: AppState): void {
   );
 }
 
+/** Password-protected backup: safe to email or drop in cloud storage. */
+export async function exportEncrypted(state: AppState, password: string): Promise<void> {
+  const payload = await encryptJSON(state, password);
+  downloadFile(`ledger-backup-${todayISO()}.ledger`, payload, "text/plain");
+}
+
 const escapeCell = (value: string): string =>
   /[",\n]/.test(value) ? `"${value.replace(/"/g, '""')}"` : value;
 
 export function exportCSV(state: AppState): void {
-  const header = ["date", "type", "category", "account", "amount", "note"].join(",");
+  const header = ["date", "type", "category", "account", "amount", "note", "tags"].join(",");
   const rows = [...state.transactions]
     .sort((a, b) => b.date.localeCompare(a.date))
     .map((t) => {
@@ -53,6 +60,7 @@ export function exportCSV(state: AppState): void {
         escapeCell(account),
         t.amount.toFixed(2),
         escapeCell(t.note ?? ""),
+        escapeCell((t.tags ?? []).join(" ")),
       ].join(",");
     });
   downloadFile(
@@ -60,4 +68,25 @@ export function exportCSV(state: AppState): void {
     [header, ...rows].join("\n"),
     "text/csv",
   );
+}
+
+/** A tiny manifest so other tools and the update check can read the build info. */
+export interface BuildInfo {
+  version: string;
+  apk: string;
+  releasedAt: string;
+}
+
+export async function fetchBuildInfo(): Promise<BuildInfo | null> {
+  try {
+    const response = await fetch("/version.json", { cache: "no-store" });
+    if (!response.ok) return null;
+    return (await response.json()) as BuildInfo;
+  } catch {
+    return null;
+  }
+}
+
+export function isAndroidShell(): boolean {
+  return "LedgerAndroid" in window;
 }

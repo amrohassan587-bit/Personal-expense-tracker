@@ -1,5 +1,5 @@
-/* Ledger service worker — app-shell caching for offline use. */
-const CACHE = "ledger-v1";
+/* Ledger service worker — app-shell caching for offline use and share-target capture. */
+const CACHE = "ledger-v2";
 const SHELL = [
   "/",
   "/index.html",
@@ -27,8 +27,34 @@ self.addEventListener("activate", (event) => {
   );
 });
 
+/**
+ * Share Target (Android/Chrome): a payment SMS or receipt shared into Ledger is
+ * folded into the add-transaction URL, so the editor opens pre-filled.
+ */
+async function handleShare(request) {
+  let text = "";
+  try {
+    const form = await request.formData();
+    text = [form.get("title"), form.get("text"), form.get("url")]
+      .filter((value) => typeof value === "string" && value.trim().length > 0)
+      .join("\n");
+  } catch {
+    text = await request.text().catch(() => "");
+  }
+  const target = new URL("/", self.location.origin);
+  target.searchParams.set("new", "1");
+  if (text) target.searchParams.set("share", text.slice(0, 280));
+  return Response.redirect(target.toString(), 303);
+}
+
 self.addEventListener("fetch", (event) => {
   const { request } = event;
+
+  if (request.method === "POST" && new URL(request.url).pathname === "/share") {
+    event.respondWith(handleShare(request));
+    return;
+  }
+
   if (request.method !== "GET" || new URL(request.url).origin !== self.location.origin) return;
 
   // Pages: network first so updates land, cached shell when offline.

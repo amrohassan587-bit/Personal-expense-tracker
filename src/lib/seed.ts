@@ -387,7 +387,8 @@ export function buildSeedState(): AppState {
   ];
 
   return {
-    settings: { currency: "USD", theme: "system", name: "Alex" },
+    schemaVersion: 2,
+    settings: { currency: "USD", theme: "system", name: "Alex", autoBackup: true },
     accounts: ACCOUNTS,
     categories: [...EXPENSE_CATEGORIES, ...INCOME_CATEGORIES],
     transactions,
@@ -399,7 +400,8 @@ export function buildSeedState(): AppState {
 
 export function buildEmptyState(): AppState {
   return {
-    settings: { currency: "USD", theme: "system", name: "You" },
+    schemaVersion: 2,
+    settings: { currency: "USD", theme: "system", name: "You", autoBackup: true },
     accounts: [
       { id: "checking", name: "Everyday", kind: "checking", color: "#0a84ff", openingBalance: 0 },
       { id: "savings", name: "Savings", kind: "savings", color: "#30d158", openingBalance: 0 },

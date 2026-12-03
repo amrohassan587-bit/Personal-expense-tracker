@@ -1,15 +1,16 @@
 import { useMemo, useState } from "react";
-import { Download, Plus, Receipt, Search } from "lucide-react";
+import { Download, FileSpreadsheet, Plus, Receipt, Search } from "lucide-react";
 import type { Transaction } from "../types";
 import { useStore } from "../lib/store";
 import { exportCSV } from "../lib/data";
 import { formatDayLabel, formatMoney, monthLabel } from "../lib/format";
-import { monthTransactions, sum, totals } from "../lib/compute";
+import { monthTransactions, netEffect, sum, totals } from "../lib/compute";
 import { Button, Card, EmptyState, IconButton, Segmented, spring, useToast } from "../components/ui";
 import { TransactionRow } from "../components/TransactionRow";
+import { ImportSheet } from "../components/ImportSheet";
 import { motion } from "framer-motion";
 
-type TypeFilter = "all" | "expense" | "income";
+type TypeFilter = "all" | "expense" | "income" | "transfer";
 type SortOrder = "newest" | "oldest" | "largest";
 
 export function Transactions({
@@ -30,6 +31,7 @@ export function Transactions({
   const [accountFilter, setAccountFilter] = useState("all");
   const [categoryFilter, setCategoryFilter] = useState("all");
   const [sort, setSort] = useState<SortOrder>("newest");
+  const [importOpen, setImportOpen] = useState(false);
 
   const txs = useMemo(() => monthTransactions(state, monthKey), [state, monthKey]);
 
@@ -89,6 +91,7 @@ export function Transactions({
               { value: "all", label: "All" },
               { value: "expense", label: "Expenses" },
               { value: "income", label: "Income" },
+              { value: "transfer", label: "Transfers" },
             ]}
           />
           <select
@@ -128,6 +131,12 @@ export function Transactions({
             <option value="largest">Largest first</option>
           </select>
           <IconButton
+            label="Import statement"
+            onClick={() => setImportOpen(true)}
+          >
+            <FileSpreadsheet size={17} />
+          </IconButton>
+          <IconButton
             label="Export CSV"
             onClick={() => {
               exportCSV(state);
@@ -162,9 +171,7 @@ export function Transactions({
           transition={spring}
         >
           {groups.map(([date, items], groupIndex) => {
-            const dayNet = sum(
-              items.map((tx) => (tx.type === "income" ? tx.amount : -tx.amount)),
-            );
+            const dayNet = sum(items.map(netEffect));
             return (
               <div className="day-group" key={date}>
                 <div className="day-head">
@@ -220,6 +227,8 @@ export function Transactions({
           />
         </Card>
       )}
+
+      <ImportSheet open={importOpen} onClose={() => setImportOpen(false)} />
     </div>
   );
 }

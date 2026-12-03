@@ -18,7 +18,7 @@ import { StoreProvider, useStore } from "./lib/store";
 import { currentMonthKey, formatMoney, monthLabel } from "./lib/format";
 import { monthTransactions, totals } from "./lib/compute";
 import { Button, MonthStepper, Sheet, ToastProvider, spring } from "./components/ui";
-import { TransactionEditor } from "./components/TransactionEditor";
+import { TransactionEditor, type EditorPrefill } from "./components/TransactionEditor";
 import { Overview } from "./pages/Overview";
 import { Transactions } from "./pages/Transactions";
 import { Budgets } from "./pages/Budgets";
@@ -26,6 +26,8 @@ import { Recurring } from "./pages/Recurring";
 import { Goals } from "./pages/Goals";
 import { Insights } from "./pages/Insights";
 import { Settings } from "./pages/Settings";
+import { maybeAutoSnapshot } from "./lib/backup";
+import { extractSharedAmount } from "./lib/importer";
 
 const NAV: { id: Page; label: string; icon: LucideIcon }[] = [
   { id: "overview", label: "Overview", icon: LayoutDashboard },
@@ -51,6 +53,29 @@ function greeting(): string {
   if (hour < 12) return "Good morning";
   if (hour < 18) return "Good afternoon";
   return "Good evening";
+}
+
+function useInitialShare(): EditorPrefill | null {
+  return useMemo(() => {
+    const params = new URLSearchParams(window.location.search);
+    const shared = params.get("share");
+    const note = params.get("note") ?? (shared ? shared.split("\n")[0] : "");
+    const amount = params.get("amount") ?? (shared ? extractSharedAmount(shared) : undefined);
+    if (!note && !amount) return null;
+    return { note: note.slice(0, 140), amount };
+  }, []);
+}
+
+/** Keeps a rolling local snapshot without blocking the UI. */
+function BackupKeeper() {
+  const { state } = useStore();
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      void maybeAutoSnapshot(state);
+    }, 5000);
+    return () => window.clearTimeout(timer);
+  }, [state]);
+  return null;
 }
 
 function ThemeSync() {
@@ -84,13 +109,17 @@ const PAGE_SUBTITLES: Record<Page, string> = {
 
 function Shell() {
   const { state } = useStore();
+  const initialShare = useInitialShare();
+  const [prefill, setPrefill] = useState<EditorPrefill | null>(initialShare);
   const [page, setPage] = useState<Page>(() => {
     const requested = new URLSearchParams(window.location.search).get("page");
     return NAV.some((item) => item.id === requested) ? (requested as Page) : "overview";
   });
   const [month, setMonth] = useState(currentMonthKey());
   const [editorOpen, setEditorOpen] = useState(
-    () => new URLSearchParams(window.location.search).get("new") === "1",
+    () =>
+      new URLSearchParams(window.location.search).get("new") === "1" ||
+      !!new URLSearchParams(window.location.search).get("share"),
   );
   const [editing, setEditing] = useState<Transaction | null>(null);
   const [moreOpen, setMoreOpen] = useState(false);
@@ -104,6 +133,7 @@ function Shell() {
 
   const openNew = () => {
     setEditing(null);
+    setPrefill(null);
     setEditorOpen(true);
   };
   const openEdit = (tx: Transaction) => {
@@ -124,6 +154,7 @@ function Shell() {
       if (event.key.toLowerCase() === "n") {
         event.preventDefault();
         setEditing(null);
+        setPrefill(null);
         setEditorOpen(true);
       }
     };
@@ -351,9 +382,13 @@ function Shell() {
 
       <TransactionEditor
         open={editorOpen}
-        onClose={() => setEditorOpen(false)}
+        onClose={() => {
+          setEditorOpen(false);
+          setPrefill(null);
+        }}
         editing={editing}
         defaultDate={defaultDate}
+        prefill={prefill}
       />
     </div>
   );
@@ -363,6 +398,7 @@ export default function App() {
   return (
     <StoreProvider>
       <ThemeSync />
+      <BackupKeeper />
       <ToastProvider>
         <MotionConfig reducedMotion="user">
           <Shell />

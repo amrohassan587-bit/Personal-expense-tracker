@@ -3,6 +3,7 @@ import { createRoot } from "react-dom/client";
 import App from "./App";
 import "./styles.css";
 import "./pages.css";
+import "./extras.css";
 
 // The service worker only ships in the production build so dev stays uncached, and it is
 // skipped inside the Android shell, which already ships its assets with the app.

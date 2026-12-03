@@ -1,20 +1,39 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
+  ArrowUpCircle,
   Database,
   Download,
+  ExternalLink,
+  FileSpreadsheet,
+  HardDrive,
+  History,
+  KeyRound,
+  Lock,
   Monitor,
   Moon,
   Pencil,
   Plus,
+  RefreshCw,
   RotateCcw,
   ShieldCheck,
   Sun,
   Trash2,
   Upload,
 } from "lucide-react";
-import type { Account, AccountKind, Category, TxType } from "../types";
+import type { Account, AccountKind, AppState, Category, TxType } from "../types";
 import { normalizeState, uid, useStore } from "../lib/store";
-import { exportCSV, exportJSON } from "../lib/data";
+import { exportCSV, exportEncrypted, exportJSON, fetchBuildInfo, isAndroidShell } from "../lib/data";
+import { decryptJSON, encryptionSupported, isEncryptedBackup } from "../lib/crypto";
+import {
+  clearSnapshots,
+  daysSince,
+  formatBytes,
+  listSnapshots,
+  readSnapshot,
+  saveSnapshot,
+  snapshotsSupported,
+  type SnapshotMeta,
+} from "../lib/backup";
 import { CURRENCIES, formatMoney } from "../lib/format";
 import { accountBalance } from "../lib/compute";
 import {
@@ -23,13 +42,23 @@ import {
   Field,
   Segmented,
   Sheet,
+  Switch,
   useToast,
 } from "../components/ui";
 import { InstallApp } from "../components/InstallApp";
+import { ImportSheet } from "../components/ImportSheet";
 import { CategoryIcon, ICON_NAMES } from "../components/CategoryIcon";
 import { ACCOUNT_KINDS, COLORS } from "../lib/colors";
+import { APK_URL, APP_VERSION, IOS_GUIDE_URL } from "../lib/version";
 
 type ThemeValue = "light" | "dark" | "system";
+
+const SNAPSHOT_DATE = new Intl.DateTimeFormat("en-US", {
+  month: "short",
+  day: "numeric",
+  hour: "numeric",
+  minute: "2-digit",
+});
 
 export function Settings() {
   const { state, dispatch } = useStore();
@@ -46,6 +75,30 @@ export function Settings() {
     icon: "tag",
     color: COLORS[0],
   });
+
+  const [statementOpen, setStatementOpen] = useState(false);
+  const [snapshots, setSnapshots] = useState<SnapshotMeta[]>([]);
+  const [snapshotBusy, setSnapshotBusy] = useState(false);
+
+  const [exportOpen, setExportOpen] = useState(false);
+  const [exportPassword, setExportPassword] = useState("");
+  const [exportConfirm, setExportConfirm] = useState("");
+  const [exportBusy, setExportBusy] = useState(false);
+
+  const [lockedFile, setLockedFile] = useState<{ text: string; name: string } | null>(null);
+  const [filePassword, setFilePassword] = useState("");
+  const [unlocking, setUnlocking] = useState(false);
+
+  const [restoreCandidate, setRestoreCandidate] = useState<AppState | null>(null);
+  const [restoreName, setRestoreName] = useState("");
+  const [latest, setLatest] = useState<string | null>(null);
+  const [checking, setChecking] = useState(false);
+
+  const refreshSnapshots = () => {
+    void listSnapshots().then(setSnapshots);
+  };
+
+  useEffect(refreshSnapshots, []);
 
   const isEditingAccount =
     !!accountDraft && state.accounts.some((account) => account.id === accountDraft.id);
@@ -107,17 +160,135 @@ export function Settings() {
     setNewCategory({ name: "", type: "expense", icon: "tag", color: COLORS[0] });
   };
 
-  const handleImport = async (file: File | undefined) => {
+  const plainExport = () => {
+    exportJSON(state);
+    dispatch({ type: "settings/update", patch: { lastExportAt: new Date().toISOString() } });
+    toast("Unencrypted backup downloaded");
+  };
+
+  const encryptedExport = async () => {
+    if (exportPassword.length < 6) {
+      toast("Use a passphrase of at least 6 characters");
+      return;
+    }
+    if (exportPassword !== exportConfirm) {
+      toast("Passphrases don't match");
+      return;
+    }
+    setExportBusy(true);
+    try {
+      await exportEncrypted(state, exportPassword);
+      dispatch({ type: "settings/update", patch: { lastExportAt: new Date().toISOString() } });
+      toast("Encrypted backup downloaded");
+      setExportOpen(false);
+      setExportPassword("");
+      setExportConfirm("");
+    } catch (error) {
+      toast(error instanceof Error ? error.message : "Encryption failed");
+    } finally {
+      setExportBusy(false);
+    }
+  };
+
+  const readImport = async (file: File | undefined) => {
     if (!file) return;
     try {
       const text = await file.text();
+      if (isEncryptedBackup(text)) {
+        setLockedFile({ text, name: file.name });
+        setFilePassword("");
+        return;
+      }
       const parsed = normalizeState(JSON.parse(text));
       if (!parsed) throw new Error("invalid");
-      dispatch({ type: "data/replace", state: parsed });
-      toast("Backup restored");
+      setRestoreName(file.name);
+      setRestoreCandidate(parsed);
     } catch {
       toast("That file isn't a valid Ledger backup");
     }
+  };
+
+  const unlockImport = async () => {
+    if (!lockedFile) return;
+    setUnlocking(true);
+    try {
+      const value = await decryptJSON(lockedFile.text, filePassword);
+      const parsed = normalizeState(value);
+      if (!parsed) throw new Error("invalid");
+      setRestoreName(lockedFile.name);
+      setRestoreCandidate(parsed);
+      setLockedFile(null);
+      setFilePassword("");
+    } catch {
+      toast("Wrong passphrase, or the file is damaged");
+    } finally {
+      setUnlocking(false);
+    }
+  };
+
+  const applyRestore = (mode: "replace" | "merge") => {
+    if (!restoreCandidate) return;
+    if (mode === "replace") dispatch({ type: "data/replace", state: restoreCandidate });
+    else dispatch({ type: "data/merge", state: restoreCandidate });
+    toast(
+      mode === "replace"
+        ? "Backup restored"
+        : `${restoreCandidate.transactions.length} transactions merged in`,
+    );
+    setRestoreCandidate(null);
+    refreshSnapshots();
+  };
+
+  const restoreSnapshot = async (snapshot: SnapshotMeta) => {
+    if (!window.confirm(`Restore the snapshot from ${SNAPSHOT_DATE.format(snapshot.createdAt)}?`))
+      return;
+    setSnapshotBusy(true);
+    try {
+      const value = await readSnapshot(snapshot.id);
+      const parsed = value ? normalizeState(value) : null;
+      if (!parsed) throw new Error("missing");
+      setRestoreName(`snapshot from ${SNAPSHOT_DATE.format(snapshot.createdAt)}`);
+      setRestoreCandidate(parsed);
+    } catch {
+      toast("That snapshot could not be read");
+    } finally {
+      setSnapshotBusy(false);
+    }
+  };
+
+  const takeSnapshot = async () => {
+    setSnapshotBusy(true);
+    const meta = await saveSnapshot(state);
+    setSnapshotBusy(false);
+    if (meta) {
+      toast("Snapshot saved on this device");
+      refreshSnapshots();
+    } else {
+      toast("Snapshots aren't available in this browser");
+    }
+  };
+
+  const clearAllSnapshots = async () => {
+    if (!window.confirm("Delete every local snapshot? The ledger itself stays untouched.")) return;
+    await clearSnapshots();
+    refreshSnapshots();
+    toast("Snapshots deleted");
+  };
+
+  const checkUpdates = async () => {
+    setChecking(true);
+    const info = await fetchBuildInfo();
+    setChecking(false);
+    if (!info) {
+      toast("Couldn't check for updates — you may be offline");
+      return;
+    }
+    setLatest(info.version);
+    toast(
+      info.version === APP_VERSION
+        ? `You're on the latest version (${info.version})`
+        : `Version ${info.version} is available`,
+    );
   };
 
   const loadDemo = () => {
@@ -139,6 +310,8 @@ export function Settings() {
 
   const expenseCats = state.categories.filter((category) => category.type === "expense");
   const incomeCats = state.categories.filter((category) => category.type === "income");
+  const lastExportDays = daysSince(state.settings.lastExportAt);
+  const newestSnapshot = snapshots[0];
 
   return (
     <div className="stack">
@@ -189,10 +362,7 @@ export function Settings() {
               />
             </Field>
             <div className="profile-preview">
-              <span
-                className="avatar avatar--lg"
-                aria-hidden="true"
-              >
+              <span className="avatar avatar--lg" aria-hidden="true">
                 {(state.settings.name || "You").slice(0, 2).toUpperCase()}
               </span>
               <div>
@@ -312,26 +482,62 @@ export function Settings() {
           <p className="muted small">
             Everything is stored in this browser on this device. Nothing is uploaded anywhere.
           </p>
+          <div className="setting-row setting-row--switch">
+            <div>
+              <strong>Automatic snapshots</strong>
+              <p className="muted small">
+                Keep a rolling copy on this device every few hours, so a cleared browser isn't the
+                end of your ledger.
+              </p>
+            </div>
+            <Switch
+              checked={state.settings.autoBackup}
+              onChange={(autoBackup) =>
+                dispatch({ type: "settings/update", patch: { autoBackup } })
+              }
+              label="Automatic snapshots"
+            />
+          </div>
           <div className="data-actions">
-            <Button variant="secondary" onClick={() => exportJSON(state)}>
+            <Button variant="secondary" onClick={plainExport}>
               <Download size={16} /> Export backup
+            </Button>
+            <Button variant="secondary" onClick={() => setExportOpen(true)}>
+              <Lock size={16} /> Encrypted backup
+            </Button>
+            <Button variant="secondary" onClick={() => fileRef.current?.click()}>
+              <Upload size={16} /> Restore backup
+            </Button>
+            <Button variant="secondary" onClick={() => setStatementOpen(true)}>
+              <FileSpreadsheet size={16} /> Import statement
             </Button>
             <Button variant="secondary" onClick={() => exportCSV(state)}>
               <Download size={16} /> Export CSV
             </Button>
-            <Button variant="secondary" onClick={() => fileRef.current?.click()}>
-              <Upload size={16} /> Import backup
-            </Button>
             <input
               ref={fileRef}
               type="file"
-              accept="application/json,.json"
+              accept="application/json,.json,.ledger,.backup,.txt"
               className="visually-hidden"
               onChange={(event) => {
-                void handleImport(event.target.files?.[0]);
+                void readImport(event.target.files?.[0]);
                 event.target.value = "";
               }}
             />
+          </div>
+          <p className="muted small data-note">
+            <Database size={13} /> {state.transactions.length} transactions ·{" "}
+            {state.categories.length} categories · {state.accounts.length} accounts
+          </p>
+          <p className="muted small">
+            <History size={13} />{" "}
+            {lastExportDays === null
+              ? "No backup exported yet — worth doing today."
+              : lastExportDays === 0
+                ? "Last backup exported today."
+                : `Last backup exported ${lastExportDays} day${lastExportDays === 1 ? "" : "s"} ago.`}
+          </p>
+          <div className="data-actions data-actions--danger">
             <Button variant="ghost" onClick={loadDemo}>
               <RotateCcw size={16} /> Load demo data
             </Button>
@@ -339,14 +545,226 @@ export function Settings() {
               <Trash2 size={16} /> Erase all data
             </Button>
           </div>
-          <p className="muted small data-note">
-            <Database size={13} /> {state.transactions.length} transactions ·{" "}
-            {state.categories.length} categories · {state.accounts.length} accounts
-          </p>
+        </Card>
+      </div>
+
+      <div className="settings-grid">
+        <Card className="panel">
+          <div className="panel-head">
+            <div>
+              <h2>Backup history</h2>
+              <p>Local snapshots, newest first</p>
+            </div>
+            <span className="stat-icon stat-icon--soft">
+              <HardDrive size={18} />
+            </span>
+          </div>
+          {!snapshotsSupported() ? (
+            <p className="muted small">This browser doesn't allow local snapshots.</p>
+          ) : snapshots.length === 0 ? (
+            <p className="muted small">
+              No snapshots yet. One is taken automatically when you use Ledger, or you can take one
+              now.
+            </p>
+          ) : (
+            <div className="backup-list">
+              {snapshots.slice(0, 6).map((snapshot) => (
+                <div className="backup-row" key={snapshot.id}>
+                  <div className="backup-main">
+                    <strong>{SNAPSHOT_DATE.format(snapshot.createdAt)}</strong>
+                    <span>
+                      {snapshot.transactions} transactions · {formatBytes(snapshot.bytes)}
+                    </span>
+                  </div>
+                  <Button
+                    variant="soft"
+                    size="sm"
+                    onClick={() => void restoreSnapshot(snapshot)}
+                    disabled={snapshotBusy}
+                  >
+                    Restore
+                  </Button>
+                </div>
+              ))}
+            </div>
+          )}
+          <div className="data-actions">
+            <Button variant="secondary" size="sm" onClick={() => void takeSnapshot()} disabled={snapshotBusy}>
+              <History size={15} /> Snapshot now
+            </Button>
+            {snapshots.length > 0 && (
+              <Button variant="ghost" size="sm" onClick={() => void clearAllSnapshots()}>
+                Clear snapshots
+              </Button>
+            )}
+          </div>
+          {newestSnapshot && (
+            <p className="muted small">
+              Latest snapshot {daysSince(newestSnapshot.createdAt) === 0
+                ? "today"
+                : `${daysSince(newestSnapshot.createdAt)} day${daysSince(newestSnapshot.createdAt) === 1 ? "" : "s"} ago`}
+              .
+            </p>
+          )}
         </Card>
 
-        <InstallApp />
+        <Card className="panel">
+          <div className="panel-head">
+            <div>
+              <h2>App & updates</h2>
+              <p>Version {APP_VERSION}</p>
+            </div>
+            <span className="stat-icon stat-icon--purple">
+              <ArrowUpCircle size={18} />
+            </span>
+          </div>
+          <div className="stack-sm">
+            <div className="setting-row">
+              <div>
+                <strong>Android app</strong>
+                <p className="muted small">
+                  Download the signed APK. Updating keeps your data — the app uses a stable signing
+                  key and the same filename.
+                </p>
+              </div>
+              <a className="btn btn--secondary btn--sm" href={APK_URL} target="_blank" rel="noreferrer">
+                <Download size={15} /> APK
+              </a>
+            </div>
+            <div className="setting-row">
+              <div>
+                <strong>iPhone & iPad</strong>
+                <p className="muted small">
+                  Open the site in Safari → Share → Add to Home Screen. A TestFlight build is
+                  documented in the repo.
+                </p>
+              </div>
+              <a className="btn btn--ghost btn--sm" href={IOS_GUIDE_URL} target="_blank" rel="noreferrer">
+                <ExternalLink size={15} /> Guide
+              </a>
+            </div>
+            <div className="setting-row">
+              <div>
+                <strong>Check for updates</strong>
+                <p className="muted small">
+                  {latest
+                    ? latest === APP_VERSION
+                      ? `You're up to date on ${latest}.`
+                      : `Version ${latest} is available.`
+                    : isAndroidShell()
+                      ? "Update by downloading the latest APK."
+                      : "Compare this install with the published build."}
+                </p>
+              </div>
+              <Button variant="secondary" size="sm" onClick={() => void checkUpdates()} disabled={checking}>
+                <RefreshCw size={15} /> {checking ? "Checking…" : "Check"}
+              </Button>
+            </div>
+            {encryptionSupported() ? null : (
+              <p className="muted small">
+                Encrypted backups need a secure (https) context; plain backups still work.
+              </p>
+            )}
+          </div>
+        </Card>
       </div>
+
+      <InstallApp />
+
+      <Sheet
+        open={exportOpen}
+        onClose={() => setExportOpen(false)}
+        title="Encrypted backup"
+        subtitle="AES-GCM protected. Without the passphrase the file is unreadable."
+        size="sm"
+        footer={
+          <Button onClick={() => void encryptedExport()} disabled={exportBusy} className="sheet-save">
+            {exportBusy ? "Encrypting…" : "Download encrypted backup"}
+          </Button>
+        }
+      >
+        <div className="stack-sm">
+          <Field label="Passphrase" hint="At least 6 characters. Store it somewhere safe — it can't be recovered.">
+            <input
+              className="input"
+              type="password"
+              autoComplete="new-password"
+              value={exportPassword}
+              onChange={(event) => setExportPassword(event.target.value)}
+            />
+          </Field>
+          <Field label="Confirm passphrase">
+            <input
+              className="input"
+              type="password"
+              autoComplete="new-password"
+              value={exportConfirm}
+              onChange={(event) => setExportConfirm(event.target.value)}
+            />
+          </Field>
+          <p className="muted small">
+            <KeyRound size={13} /> Keep a plain backup too if you ever forget the passphrase.
+          </p>
+        </div>
+      </Sheet>
+
+      <Sheet
+        open={!!lockedFile}
+        onClose={() => setLockedFile(null)}
+        title="Unlock backup"
+        subtitle={lockedFile?.name}
+        size="sm"
+        footer={
+          <Button onClick={() => void unlockImport()} disabled={unlocking || !filePassword}>
+            {unlocking ? "Unlocking…" : "Unlock"}
+          </Button>
+        }
+      >
+        <Field label="Passphrase">
+          <input
+            className="input"
+            type="password"
+            autoFocus
+            value={filePassword}
+            onChange={(event) => setFilePassword(event.target.value)}
+            onKeyDown={(event) => {
+              if (event.key === "Enter") void unlockImport();
+            }}
+          />
+        </Field>
+      </Sheet>
+
+      <Sheet
+        open={!!restoreCandidate}
+        onClose={() => setRestoreCandidate(null)}
+        title="Restore backup"
+        subtitle={restoreName}
+        size="sm"
+        footer={
+          <>
+            <Button variant="secondary" onClick={() => applyRestore("merge")}>
+              Merge into this ledger
+            </Button>
+            <Button onClick={() => applyRestore("replace")}>Replace everything</Button>
+          </>
+        }
+      >
+        {restoreCandidate && (
+          <div className="stack-sm">
+            <p className="muted small">
+              This file holds {restoreCandidate.transactions.length} transactions,{" "}
+              {restoreCandidate.accounts.length} accounts and {restoreCandidate.categories.length}{" "}
+              categories.
+            </p>
+            <p className="muted small">
+              <strong>Merge</strong> keeps what's here and adds anything new — the safest choice
+              when moving between devices. <strong>Replace</strong> overwrites this device entirely.
+            </p>
+          </div>
+        )}
+      </Sheet>
+
+      <ImportSheet open={statementOpen} onClose={() => setStatementOpen(false)} />
 
       <Sheet
         open={!!accountDraft}
