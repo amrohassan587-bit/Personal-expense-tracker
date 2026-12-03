@@ -39,7 +39,7 @@ export function Insights({
     [state, monthKey],
   );
   const prevCount = useMemo(
-    () => monthTransactions(state, addMonthsToKey(monthKey, -1)).length,
+    () => monthTransactions(state, addMonthsToKey(monthKey, -1)).filter((t) => t.type !== "transfer").length,
     [state, monthKey],
   );
   const countChange = prevCount > 0 ? (txs.length - prevCount) / prevCount : null;
@@ -127,7 +127,7 @@ export function Insights({
               <BarChart3 size={17} />
             </span>
           </div>
-          <div className="stat-value">{txs.length}</div>
+          <div className="stat-value">{txs.filter((t) => t.type !== "transfer").length}</div>
           <div className="stat-foot">
             <span className={`delta ${countChange !== null && countChange < 0 ? "down" : "up"}`}>
               {countChange !== null

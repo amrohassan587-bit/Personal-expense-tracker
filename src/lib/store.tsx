@@ -18,6 +18,7 @@ import type {
   Transaction,
 } from "../types";
 import { buildEmptyState, buildSeedState } from "./seed";
+import { transactionSignature } from "./importer";
 import { addDays, addMonths, addYears, todayISO } from "./format";
 import { roundMoney } from "./money";
 
@@ -209,6 +210,36 @@ function advanceRecurring(dateISO: string, frequency: Recurring["frequency"]): s
   return addMonths(dateISO, 1);
 }
 
+/**
+ * Merges transactions while dropping duplicates that can appear when restoring a
+ * backup from another device: same id, same imported external id, or the same
+ * date/amount/payee signature. Existing entries always win.
+ */
+function mergeTransactions(
+  current: Transaction[],
+  incoming: Transaction[] | undefined,
+): Transaction[] {
+  if (!incoming || incoming.length === 0) return current;
+  const seenIds = new Set(current.map((item) => item.id));
+  const seenExternal = new Set(
+    current.map((item) => item.externalId).filter((value): value is string => !!value),
+  );
+  const seenSignatures = new Set(current.map((item) => transactionSignature(item)));
+  const additions: Transaction[] = [];
+  for (const item of incoming) {
+    if (!item || !item.id) continue;
+    if (seenIds.has(item.id)) continue;
+    if (item.externalId && seenExternal.has(item.externalId)) continue;
+    const signature = transactionSignature(item);
+    if (seenSignatures.has(signature)) continue;
+    seenIds.add(item.id);
+    if (item.externalId) seenExternal.add(item.externalId);
+    seenSignatures.add(signature);
+    additions.push(item);
+  }
+  return [...current, ...additions];
+}
+
 /** Adds records by id: existing entries win, new ones are appended. */
 function mergeById<T extends { id: string }>(current: T[], incoming: T[] | undefined): T[] {
   if (!incoming || incoming.length === 0) return current;
@@ -329,7 +360,7 @@ function reducer(state: AppState, action: Action): AppState {
         ...state,
         categories: mergeById(state.categories, incoming.categories),
         accounts: mergeById(state.accounts, incoming.accounts),
-        transactions: mergeById(state.transactions, incoming.transactions),
+        transactions: mergeTransactions(state.transactions, incoming.transactions),
         budgets: [
           ...state.budgets,
           ...(incoming.budgets ?? []).filter(

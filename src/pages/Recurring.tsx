@@ -3,7 +3,7 @@ import { motion } from "framer-motion";
 import { CalendarClock, Check, Pencil, Plus, Repeat, Sparkles, Trash2, TrendingUp } from "lucide-react";
 import type { Frequency, Recurring as RecurringItem, TxType } from "../types";
 import { useStore, uid } from "../lib/store";
-import { daysUntil, formatMoney, money0, relativeDue, todayISO } from "../lib/format";
+import { daysUntil, formatDayLabel, formatMoney, money0, relativeDue, todayISO } from "../lib/format";
 import { recurringMonthlyTotal, sum } from "../lib/compute";
 import { detectSubscriptions, type DetectedSubscription } from "../lib/detect";
 import {
@@ -274,7 +274,7 @@ export function Recurring() {
                 <div className="detected-main">
                   <strong>{item.name}</strong>
                   <span>
-                    {item.occurrences} charges · {suffix[item.frequency]} · last {item.lastDate}
+                    {item.occurrences} charges · {item.frequency} · last {formatDayLabel(item.lastDate)}
                     {item.priceChange !== null && item.previousAmount !== undefined ? (
                       <em className={item.priceChange > 0 ? "detected-up" : "detected-down"}>
                         <TrendingUp size={11} />
