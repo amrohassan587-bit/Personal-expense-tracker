@@ -52,9 +52,10 @@ export interface MergeDiff {
   recurringAdded: number;
   goalsAdded: number;
   rulesAdded: number;
+  importProfilesAdded: number;
 }
 
-const additions = <T extends { id?: string; categoryId?: string }>(
+const additions = <T,>(
   current: T[],
   incoming: T[] | undefined,
   key: (item: T) => string,
@@ -78,5 +79,10 @@ export function previewMerge(current: AppState, incoming: Partial<AppState>): Me
     recurringAdded: additions(current.recurring, incoming.recurring, (item) => item.id),
     goalsAdded: additions(current.goals, incoming.goals, (item) => item.id),
     rulesAdded: additions(current.rules, incoming.rules, (item) => item.id),
+    importProfilesAdded: additions(
+      current.importProfiles,
+      incoming.importProfiles,
+      (item) => item.id,
+    ),
   };
 }

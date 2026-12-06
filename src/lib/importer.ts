@@ -1,4 +1,11 @@
-import type { AppState, Category, Transaction, TxType } from "../types";
+import type {
+  AppState,
+  Category,
+  ImportColumns,
+  ImportProfile,
+  Transaction,
+  TxType,
+} from "../types";
 import { iso, parseISO } from "./format";
 import { roundMoney, toCents } from "./money";
 import { ruleCategoryId } from "./rules";
@@ -8,7 +15,7 @@ import { ruleCategoryId } from "./rules";
  * (with a best-effort header/column guess) plus OFX and QIF, then hands the UI
  * normalised rows it can map to categories before anything is written.
  */
-export type ImportFormat = "csv" | "ofx" | "qif";
+export type ImportFormat = "csv" | "ofx" | "qif" | "pdf";
 
 export interface ImportRow {
   key: string;
@@ -26,10 +33,32 @@ export interface ParsedStatement {
   skipped: number;
   warnings: string[];
   /** Column indexes the user can adjust before importing a CSV. */
-  columns: { date: number; amount: number; description: number; type: number; debit: number; credit: number };
+  columns: ImportColumns;
+  /** True when numeric dates were read as day/month/year. */
+  dayFirst: boolean;
 }
 
-const EMPTY_COLUMNS = { date: -1, amount: -1, description: -1, type: -1, debit: -1, credit: -1 };
+export const EMPTY_COLUMNS: ImportColumns = {
+  date: -1,
+  amount: -1,
+  description: -1,
+  type: -1,
+  debit: -1,
+  credit: -1,
+};
+
+export const headerKey = (header: string[]): string =>
+  header.map((cell) => cell.trim().toLowerCase()).join("|");
+
+/** Finds the saved layout that matches this exact header row, if any. */
+export function profileForHeader(
+  profiles: ImportProfile[],
+  header: string[],
+): ImportProfile | undefined {
+  if (header.length === 0) return undefined;
+  const key = headerKey(header);
+  return profiles.find((profile) => profile.headerKey === key);
+}
 
 export function hashKey(input: string): string {
   let hash = 0x811c9dc5;
@@ -132,7 +161,7 @@ function numeric(value: string): number | null {
   return negative ? -Math.abs(value2) : value2;
 }
 
-export function parseDateValue(value: string): string | null {
+export function parseDateValue(value: string, dayFirst = false): string | null {
   const text = value.trim();
   if (!text) return null;
   const compact = text.match(/^(\d{4})(\d{2})(\d{2})/);
@@ -156,6 +185,10 @@ export function parseDateValue(value: string): string | null {
       const swap = month;
       month = day;
       day = swap;
+    } else if (dayFirst && month <= 12 && day <= 12) {
+      const swap = month;
+      month = day;
+      day = swap;
     }
     if (month < 1 || month > 12 || day < 1 || day > 31) return null;
     const candidate = iso(new Date(year, month - 1, day));
@@ -171,8 +204,14 @@ function guessColumns(header: string[]): ParsedStatement["columns"] {
   header.forEach((raw, index) => {
     const label = raw.toLowerCase();
     if (columns.date < 0 && /date|posted|time/.test(label)) columns.date = index;
-    if (columns.amount < 0 && /amount|value|sum|total/.test(label) && !/fee/.test(label)) columns.amount = index;
-    if (columns.description < 0 && /desc|payee|merchant|name|memo|detail|narrative/.test(label)) {
+    if (
+      columns.amount < 0 &&
+      /amount|value|sum|total/.test(label) &&
+      !/fee|date|\bdt\b|time/.test(label)
+    ) {
+      columns.amount = index;
+    }
+    if (columns.description < 0 && /desc|payee|merchant|name|memo|detail|narrat/.test(label)) {
       columns.description = index;
     }
     if (columns.type < 0 && /^type$|dr.?cr|debit.?credit/.test(label)) columns.type = index;
@@ -184,20 +223,66 @@ function guessColumns(header: string[]): ParsedStatement["columns"] {
 
 function headerScore(row: string[]): number {
   const joined = row.join(" ").toLowerCase();
-  return ["date", "amount", "description", "payee", "memo", "debit", "credit", "type"].filter((word) =>
-    joined.includes(word),
-  ).length;
+  return [
+    "date",
+    "amount",
+    "description",
+    "payee",
+    "memo",
+    "debit",
+    "credit",
+    "type",
+    "narration",
+    "withdraw",
+    "deposit",
+    "balance",
+  ].filter((word) => joined.includes(word)).length;
 }
 
-function rowsFromCsv(text: string): ParsedStatement {
+function detectDayFirst(values: string[]): boolean {
+  for (const value of values) {
+    const match = value.trim().match(/^(\d{1,2})[-/.](\d{1,2})[-/.](\d{2,4})/);
+    if (!match) continue;
+    const first = Number(match[1]);
+    const second = Number(match[2]);
+    if (first > 12 && second <= 12) return true;
+  }
+  return false;
+}
+
+/** Re-reads a CSV with a different column mapping (and optional day-first dates). */
+export function parseCsvWithColumns(
+  text: string,
+  columns: ImportColumns,
+  dayFirst: boolean,
+): ParsedStatement {
+  return rowsFromCsv(text, { columns, dayFirst });
+}
+
+function rowsFromCsv(
+  text: string,
+  override?: { columns: ImportColumns; dayFirst: boolean },
+): ParsedStatement {
   const table = parseDelimited(text);
   const warnings: string[] = [];
   if (table.length === 0) {
-    return { format: "csv", header: [], rows: [], skipped: 0, warnings: ["The file is empty."], columns: EMPTY_COLUMNS };
+    return {
+      format: "csv",
+      header: [],
+      rows: [],
+      skipped: 0,
+      warnings: ["The file is empty."],
+      columns: EMPTY_COLUMNS,
+      dayFirst: false,
+    };
   }
-  const hasHeader = headerScore(table[0]) >= 2;
+  const hasHeader = override ? true : headerScore(table[0]) >= 2;
   const header = hasHeader ? table[0].map((cell) => cell.trim()) : [];
-  let columns = hasHeader ? guessColumns(header) : { ...EMPTY_COLUMNS, date: 0, description: 1, amount: 2 };
+  let columns = override
+    ? { ...override.columns }
+    : hasHeader
+      ? guessColumns(header)
+      : { ...EMPTY_COLUMNS, date: 0, description: 1, amount: 2 };
   const body = hasHeader ? table.slice(1) : table;
   if (columns.date < 0) columns.date = 0;
   if (columns.description < 0) columns.description = Math.min(1, (body[0]?.length ?? 1) - 1);
@@ -205,10 +290,13 @@ function rowsFromCsv(text: string): ParsedStatement {
     columns.amount = Math.min(2, (body[0]?.length ?? 1) - 1);
   }
 
+  const dateValues = body.map((cells) => cells[columns.date] ?? "");
+  const dayFirst = override?.dayFirst ?? detectDayFirst(dateValues);
+
   const rows: ImportRow[] = [];
   let skipped = 0;
   for (const cells of body) {
-    const date = parseDateValue(cells[columns.date] ?? "");
+    const date = parseDateValue(cells[columns.date] ?? "", dayFirst);
     let signed: number | null = null;
     if (columns.amount >= 0) signed = numeric(cells[columns.amount] ?? "");
     if (signed === null && (columns.debit >= 0 || columns.credit >= 0)) {
@@ -226,10 +314,17 @@ function rowsFromCsv(text: string): ParsedStatement {
       (columns.type >= 0 ? (cells[columns.type] ?? "").trim() : "") ||
       "Imported transaction";
     const typeHint = columns.type >= 0 ? (cells[columns.type] ?? "").toLowerCase() : "";
-    const creditHint = /credit|deposit|money in|income/.test(typeHint);
-    const debitHint = /debit|withdraw|payment|purchase|money out/.test(typeHint);
-    // Bank exports put expenses in as negative amounts; a type column wins when present.
-    const type: TxType = creditHint ? "income" : debitHint ? "expense" : signed > 0 ? "income" : "expense";
+    // "Payment" is ambiguous (Chase uses it for a card payment received), so only
+    // explicit credit/debit wording overrides the sign of the amount.
+    const creditHint = /credit|deposit|money in|income|refund/.test(typeHint);
+    const debitHint = /debit|withdraw|purchase|money out/.test(typeHint);
+    const type: TxType = creditHint
+      ? "income"
+      : debitHint
+        ? "expense"
+        : signed > 0
+          ? "income"
+          : "expense";
     const amount = roundMoney(Math.abs(signed));
     rows.push({
       key: hashKey(`${date}|${toCents(signed)}|${normalizePayee(description)}`),
@@ -241,7 +336,72 @@ function rowsFromCsv(text: string): ParsedStatement {
     });
   }
   if (rows.length === 0) warnings.push("No rows with a date and an amount were found.");
-  return { format: "csv", header, rows, skipped, warnings, columns };
+  return { format: "csv", header, rows, skipped, warnings, columns, dayFirst };
+}
+
+/* ------------------------------------------------------------------ pdf --- */
+
+const PDF_DATE_AT_START =
+  /^(\d{4}[-/.]\d{1,2}[-/.]\d{1,2}|\d{1,2}[-/.]\d{1,2}[-/.]\d{2,4}|[A-Za-z]{3,9}\.?\s+\d{1,2},?\s+\d{4}|\d{1,2}\s+[A-Za-z]{3,9}\.?\s+\d{4})/;
+
+const PDF_MONEY = /-?\s?[$€£₹¥]?\s?\d{1,3}(?:,\d{3})*(?:\.\d{2})|-?\s?[$€£₹¥]?\s?\d+\.\d{2}/g;
+
+/**
+ * Best-effort parsing of text extracted from a statement PDF. Layouts vary, so
+ * this looks for a date at the start of a line and the last money token on it;
+ * scanned (image-only) PDFs cannot be read and are reported as such.
+ */
+export function parseStatementText(text: string): ParsedStatement {
+  const lines = text
+    .split(/\r?\n/)
+    .map((line) => line.replace(/\s+/g, " ").trim())
+    .filter(Boolean);
+  const dayFirst = detectDayFirst(lines);
+  const rows: ImportRow[] = [];
+  let skipped = 0;
+
+  for (const line of lines) {
+    const dateMatch = line.match(PDF_DATE_AT_START);
+    if (!dateMatch) continue;
+    const date = parseDateValue(dateMatch[1], dayFirst);
+    const money = [...line.matchAll(PDF_MONEY)];
+    const amountMatch = money[money.length - 1];
+    if (!date || !amountMatch) {
+      skipped += 1;
+      continue;
+    }
+    const amountValue = numeric(amountMatch[0]);
+    if (amountValue === null || amountValue === 0) {
+      skipped += 1;
+      continue;
+    }
+    const description = line
+      .slice(dateMatch[0].length, amountMatch.index)
+      .replace(/^[\s|·•-]+/, "")
+      .replace(/[\s|·•-]+$/, "")
+      .replace(/\s{2,}/g, " ")
+      .trim();
+    const trailing = line.slice((amountMatch.index ?? 0) + amountMatch[0].length);
+    const income =
+      /\bcr\b|credit/i.test(trailing) ||
+      (!/\bdr\b|debit/i.test(trailing) && amountValue > 0);
+    rows.push({
+      key: hashKey(`${date}|${toCents(amountValue)}|${normalizePayee(description || "statement")}`),
+      date,
+      amount: roundMoney(Math.abs(amountValue)),
+      type: income ? "income" : "expense",
+      description: description || "Imported transaction",
+      duplicate: false,
+    });
+  }
+
+  const warnings: string[] = [];
+  if (rows.length === 0) {
+    warnings.push(
+      "No dated rows were found. Scanned PDFs need a CSV or OFX export from your bank instead.",
+    );
+  }
+  return { format: "pdf", header: [], rows, skipped, warnings, columns: EMPTY_COLUMNS, dayFirst };
 }
 
 /* ------------------------------------------------------------------ ofx --- */
@@ -276,7 +436,7 @@ function rowsFromOfx(text: string): ParsedStatement {
     });
   }
   if (blocks.length === 0) warnings.push("No <STMTTRN> records were found in this OFX file.");
-  return { format: "ofx", header: [], rows, skipped, warnings, columns: EMPTY_COLUMNS };
+  return { format: "ofx", header: [], rows, skipped, warnings, columns: EMPTY_COLUMNS, dayFirst: false };
 }
 
 /* ------------------------------------------------------------------ qif --- */
@@ -315,7 +475,7 @@ function rowsFromQif(text: string): ParsedStatement {
     });
   }
   if (rows.length === 0) warnings.push("No dated QIF entries were found.");
-  return { format: "qif", header: [], rows, skipped, warnings, columns: EMPTY_COLUMNS };
+  return { format: "qif", header: [], rows, skipped, warnings, columns: EMPTY_COLUMNS, dayFirst: false };
 }
 
 export function parseStatement(text: string, fileName = ""): ParsedStatement {

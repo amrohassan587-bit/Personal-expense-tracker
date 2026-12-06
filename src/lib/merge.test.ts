@@ -11,7 +11,7 @@ const tx = (partial: Partial<Transaction> & Pick<Transaction, "id" | "date" | "n
 });
 
 const state = (transactions: Transaction[]): AppState => ({
-  schemaVersion: 3,
+  schemaVersion: 4,
   settings: {
     currency: "USD",
     theme: "system",
@@ -27,6 +27,7 @@ const state = (transactions: Transaction[]): AppState => ({
   recurring: [],
   goals: [],
   rules: [],
+  importProfiles: [],
 });
 
 describe("previewMerge", () => {

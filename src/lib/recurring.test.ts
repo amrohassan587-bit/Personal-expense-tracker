@@ -23,7 +23,7 @@ const bill = (partial: Partial<Recurring> = {}): Recurring => ({
 });
 
 const state = (recurring: Recurring[], openingBalance = 1000): AppState => ({
-  schemaVersion: 3,
+  schemaVersion: 4,
   settings: {
     currency: "USD",
     theme: "system",
@@ -41,6 +41,7 @@ const state = (recurring: Recurring[], openingBalance = 1000): AppState => ({
   recurring,
   goals: [],
   rules: [],
+  importProfiles: [],
 });
 
 describe("advanceRecurring", () => {

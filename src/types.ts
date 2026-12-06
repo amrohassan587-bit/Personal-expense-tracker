@@ -72,6 +72,27 @@ export interface Goal {
   deadline?: string;
 }
 
+/** Column indexes for a CSV statement, -1 when a column is unused. */
+export interface ImportColumns {
+  date: number;
+  amount: number;
+  description: number;
+  type: number;
+  debit: number;
+  credit: number;
+}
+
+/** A remembered CSV layout, so the same bank maps itself next month. */
+export interface ImportProfile {
+  id: string;
+  name: string;
+  /** Normalised header row; the profile only applies when it matches exactly. */
+  headerKey: string;
+  columns: ImportColumns;
+  /** Remembered day-first setting for numeric dates. */
+  dayFirst: boolean;
+}
+
 /** Auto-categorisation: a payee fragment matched against a transaction note. */
 export interface Rule {
   id: string;
@@ -103,6 +124,7 @@ export interface AppState {
   recurring: Recurring[];
   goals: Goal[];
   rules: Rule[];
+  importProfiles: ImportProfile[];
 }
 
 export type Page =

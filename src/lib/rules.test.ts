@@ -17,7 +17,7 @@ const tx = (partial: Partial<Transaction> & Pick<Transaction, "id" | "note">): T
 });
 
 const state = (transactions: Transaction[], rules: Rule[]): AppState => ({
-  schemaVersion: 3,
+  schemaVersion: 4,
   settings: {
     currency: "USD",
     theme: "system",
@@ -38,6 +38,7 @@ const state = (transactions: Transaction[], rules: Rule[]): AppState => ({
   recurring: [],
   goals: [],
   rules,
+  importProfiles: [],
 });
 
 const rules: Rule[] = [

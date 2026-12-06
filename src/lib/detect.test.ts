@@ -14,7 +14,7 @@ const charge = (id: string, date: string, amount: number, note: string): Transac
 });
 
 const state = (transactions: Transaction[], recurring: Recurring[] = []): AppState => ({
-  schemaVersion: 3,
+  schemaVersion: 4,
   settings: {
     currency: "USD",
     theme: "system",
@@ -32,6 +32,7 @@ const state = (transactions: Transaction[], recurring: Recurring[] = []): AppSta
   recurring,
   goals: [],
   rules: [],
+  importProfiles: [],
 });
 
 const monthlyCharges = (note: string, amount = 15.49) =>

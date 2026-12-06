@@ -28,7 +28,7 @@ const build = path.join(android, "build");
 const appDir = path.join(android, "app");
 const pkgFile = JSON.parse(readFileSync(path.join(root, "package.json"), "utf8"));
 const versionName = process.env.LEDGER_VERSION || pkgFile.version;
-const versionCode = process.env.LEDGER_VERSION_CODE || "3";
+const versionCode = process.env.LEDGER_VERSION_CODE || "4";
 const keyPass = process.env.LEDGER_KEY_PASS || "ledger-local";
 const keyAlias = process.env.LEDGER_KEY_ALIAS || "ledger";
 

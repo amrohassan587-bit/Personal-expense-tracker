@@ -27,7 +27,7 @@ import { dueDates, nextDateAfter } from "./recurring";
 const STORAGE_KEY = "ledger.state.v1";
 
 /** Bump when the persisted shape changes, and extend `normalizeState`. */
-export const SCHEMA_VERSION = 3;
+export const SCHEMA_VERSION = 4;
 
 export function uid(prefix = "tx"): string {
   const random =
@@ -57,6 +57,8 @@ export type Action =
   | { type: "rule/save"; rule: import("../types").Rule }
   | { type: "rule/remove"; id: string }
   | { type: "rules/apply" }
+  | { type: "import/saveProfile"; profile: import("../types").ImportProfile }
+  | { type: "import/removeProfile"; id: string }
   | { type: "category/add"; category: Category }
   | { type: "settings/update"; patch: Partial<Settings> }
   | { type: "data/replace"; state: AppState }
@@ -196,6 +198,24 @@ export function normalizeState(raw: unknown): AppState | null {
           .filter((r) => r && r.id && typeof r.pattern === "string" && r.pattern.trim())
           .filter((r) => categories.some((c) => c.id === r.categoryId))
           .map((r) => ({ id: r.id, pattern: r.pattern.trim(), categoryId: r.categoryId }))
+      : [],
+    importProfiles: Array.isArray(value.importProfiles)
+      ? value.importProfiles
+          .filter((p) => p && p.id && p.headerKey && p.columns)
+          .map((p) => ({
+            id: p.id,
+            name: typeof p.name === "string" && p.name.trim() ? p.name.trim() : "Saved layout",
+            headerKey: p.headerKey,
+            dayFirst: p.dayFirst === true,
+            columns: {
+              date: finite(p.columns.date, -1),
+              amount: finite(p.columns.amount, -1),
+              description: finite(p.columns.description, -1),
+              type: finite(p.columns.type, -1),
+              debit: finite(p.columns.debit, -1),
+              credit: finite(p.columns.credit, -1),
+            },
+          }))
       : [],
   };
 }
@@ -363,6 +383,17 @@ function reducer(state: AppState, action: Action): AppState {
       return { ...state, rules: state.rules.filter((rule) => rule.id !== action.id) };
     case "rules/apply":
       return { ...state, transactions: applyRulesToTransactions(state) };
+    case "import/saveProfile": {
+      const others = state.importProfiles.filter(
+        (profile) => profile.id !== action.profile.id && profile.headerKey !== action.profile.headerKey,
+      );
+      return { ...state, importProfiles: [...others, action.profile] };
+    }
+    case "import/removeProfile":
+      return {
+        ...state,
+        importProfiles: state.importProfiles.filter((profile) => profile.id !== action.id),
+      };
     case "category/add":
       return { ...state, categories: [...state.categories, action.category] };
     case "settings/update":
@@ -385,6 +416,7 @@ function reducer(state: AppState, action: Action): AppState {
         recurring: mergeById(state.recurring, incoming.recurring),
         goals: mergeById(state.goals, incoming.goals),
         rules: mergeById(state.rules, incoming.rules),
+        importProfiles: mergeById(state.importProfiles, incoming.importProfiles),
         // Keep the local name and theme for records the user already had.
         settings: state.settings,
       };

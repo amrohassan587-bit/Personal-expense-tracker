@@ -403,6 +403,7 @@ export function buildSeedState(): AppState {
     recurring,
     goals,
     rules: [],
+    importProfiles: [],
   };
 }
 
@@ -428,5 +429,6 @@ export function buildEmptyState(): AppState {
     recurring: [],
     goals: [],
     rules: [],
+    importProfiles: [],
   };
 }

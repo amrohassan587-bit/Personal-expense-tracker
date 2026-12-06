@@ -903,6 +903,7 @@ export function Settings() {
                 ["Bills", mergeDiff.recurringAdded],
                 ["Goals", mergeDiff.goalsAdded],
                 ["Rules", mergeDiff.rulesAdded],
+                ["Saved layouts", mergeDiff.importProfilesAdded],
               ]
                 .filter(([, count]) => (count as number) > 0)
                 .map(([label, count]) => (

@@ -1023,3 +1023,107 @@ a.btn {
     display: none;
   }
 }
+
+/* ------------------------------------------------ statement column mapping --- */
+
+.import-map {
+  padding: 11px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface-muted);
+}
+
+.import-map summary {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  list-style: none;
+  cursor: pointer;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--text-2);
+}
+
+.import-map summary::-webkit-details-marker {
+  display: none;
+}
+
+.import-map[open] summary {
+  margin-bottom: 12px;
+}
+
+.import-map-count {
+  margin-left: auto;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: var(--bg-elevated);
+  color: var(--text-3);
+  font-size: 10.5px;
+  font-weight: 600;
+}
+
+.import-map-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.import-dayfirst {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.import-dayfirst input {
+  margin-top: 2px;
+  accent-color: var(--accent);
+}
+
+.import-dayfirst span {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.import-dayfirst small {
+  font-size: 11px;
+  font-weight: 400;
+  color: var(--text-3);
+}
+
+.import-map-save {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.import-map-save .input {
+  flex: 1;
+  min-width: 0;
+}
+
+.import-layout-note {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  padding: 8px 10px;
+  border-radius: var(--radius-sm);
+  background: var(--surface-muted);
+  color: var(--text-2);
+  font-size: 12px;
+}
+
+@media (max-width: 620px) {
+  .import-map-grid {
+    grid-template-columns: 1fr 1fr;
+  }
+
+  .import-map-save {
+    flex-direction: column;
+    align-items: stretch;
+  }
+}
