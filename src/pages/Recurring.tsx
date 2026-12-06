@@ -1,11 +1,25 @@
 import { useMemo, useState } from "react";
 import { motion } from "framer-motion";
-import { CalendarClock, Check, Pencil, Plus, Repeat, Sparkles, Trash2, TrendingUp } from "lucide-react";
+import {
+  ArrowDownRight,
+  ArrowUpRight,
+  CalendarClock,
+  CalendarDays,
+  Check,
+  Pencil,
+  Plus,
+  Repeat,
+  Sparkles,
+  Trash2,
+  TrendingUp,
+  Wallet,
+} from "lucide-react";
 import type { Frequency, Recurring as RecurringItem, TxType } from "../types";
 import { useStore, uid } from "../lib/store";
 import { daysUntil, formatDayLabel, formatMoney, money0, relativeDue, todayISO } from "../lib/format";
 import { recurringMonthlyTotal, sum } from "../lib/compute";
 import { detectSubscriptions, type DetectedSubscription } from "../lib/detect";
+import { cashflowForecast, dueOccurrences, forecastEntries } from "../lib/recurring";
 import {
   Button,
   Card,
@@ -66,6 +80,16 @@ export function Recurring() {
     () => detectSubscriptions(state).filter((item) => !dismissed.has(item.id)),
     [state, dismissed],
   );
+
+  const forecast = useMemo(() => cashflowForecast(state), [state]);
+  const upcoming = useMemo(() => forecastEntries(state, 30), [state]);
+  const dueNow = useMemo(() => dueOccurrences(state), [state]);
+  const dueCount = dueNow.reduce((total, entry) => total + entry.dates.length, 0);
+
+  const postDue = () => {
+    dispatch({ type: "recurring/postDue" });
+    toast(`${dueCount} due ${dueCount === 1 ? "bill" : "bills"} posted`);
+  };
 
   const trackDetected = (item: DetectedSubscription) => {
     dispatch({
@@ -166,6 +190,121 @@ export function Recurring() {
           </div>
         </Card>
       </section>
+
+      {dueCount > 0 && (
+        <Card className="panel due-panel">
+          <div className="due-banner">
+            <span className="due-banner-icon">
+              <CalendarClock size={20} />
+            </span>
+            <div className="due-banner-main">
+              <strong>
+                {dueCount} {dueCount === 1 ? "payment is" : "payments are"} due
+              </strong>
+              <p className="muted small">
+                {state.settings.autoPostBills
+                  ? "They post automatically when you open Ledger. Log them now instead?"
+                  : "Automatic posting is off, so these are waiting for you."}
+              </p>
+            </div>
+            <Button variant="soft" size="sm" onClick={postDue}>
+              Post {dueCount === 1 ? "it" : "them"}
+            </Button>
+          </div>
+        </Card>
+      )}
+
+      <Card className="panel">
+        <div className="panel-head">
+          <div>
+            <h2>Cash-flow forecast</h2>
+            <p>Today's balance plus every scheduled bill and income</p>
+          </div>
+          <span className="pill pill--soft">
+            <Wallet size={13} /> 90 days
+          </span>
+        </div>
+        <div className="forecast-grid">
+          {forecast.map((horizon) => (
+            <div className="forecast-col" key={horizon.days}>
+              <span className="forecast-label">In {horizon.days} days</span>
+              <strong className={horizon.balance < 0 ? "forecast-value is-negative" : "forecast-value"}>
+                {money0(horizon.balance, currency)}
+              </strong>
+              <div className="forecast-flow">
+                <span className="forecast-in">
+                  <ArrowUpRight size={12} /> {money0(horizon.income, currency)}
+                </span>
+                <span className="forecast-out">
+                  <ArrowDownRight size={12} /> {money0(horizon.expense, currency)}
+                </span>
+              </div>
+              <span className="forecast-note">
+                {horizon.count} scheduled · net{" "}
+                {formatMoney(horizon.net, currency, { decimals: 0, signed: true })}
+              </span>
+            </div>
+          ))}
+        </div>
+
+        <div className="forecast-list">
+          <div className="forecast-list-head">
+            <span>
+              <CalendarDays size={14} /> Next 30 days
+            </span>
+            <span>{upcoming.length} entries</span>
+          </div>
+          {upcoming.length > 0 ? (
+            upcoming.slice(0, 8).map((entry) => {
+              const category = state.categories.find((item) => item.id === entry.categoryId);
+              return (
+                <div className="forecast-row" key={entry.id}>
+                  <span
+                    className="tx-icon tx-icon--sm"
+                    style={{
+                      background: `${category?.color ?? "#8e8e93"}1f`,
+                      color: category?.color ?? "#8e8e93",
+                    }}
+                  >
+                    <CategoryIcon name={category?.icon ?? "repeat"} size={15} />
+                  </span>
+                  <div className="forecast-row-main">
+                    <strong>{entry.name}</strong>
+                    <small>
+                      {formatDayLabel(entry.date)} · {entry.frequency}
+                    </small>
+                  </div>
+                  <span className={entry.type === "income" ? "amount-income" : "forecast-row-amount"}>
+                    {entry.type === "income" ? "+" : "−"}
+                    {formatMoney(entry.amount, currency)}
+                  </span>
+                </div>
+              );
+            })
+          ) : (
+            <p className="muted small">
+              Nothing scheduled in the next 30 days. Add a recurring bill to see it here.
+            </p>
+          )}
+        </div>
+
+        <div className="setting-row setting-row--switch forecast-toggle">
+          <div>
+            <strong>Post bills automatically</strong>
+            <p className="muted small">
+              When a due date arrives, Ledger logs the payment, rolls the date forward and
+              backfills any periods you missed while the app was closed.
+            </p>
+          </div>
+          <Switch
+            checked={state.settings.autoPostBills}
+            onChange={(autoPostBills) =>
+              dispatch({ type: "settings/update", patch: { autoPostBills } })
+            }
+            label="Post bills automatically"
+          />
+        </div>
+      </Card>
 
       <Card className="panel">
         <div className="panel-head">

@@ -1,6 +1,7 @@
 import type { AppState, Category, Transaction, TxType } from "../types";
 import { iso, parseISO } from "./format";
 import { roundMoney, toCents } from "./money";
+import { ruleCategoryId } from "./rules";
 
 /**
  * Statement import. Banks export wildly different files, so this reads plain CSV
@@ -394,6 +395,7 @@ export function toTransactions(rows: ImportRow[], state: AppState, options: Impo
       amount: row.amount,
       categoryId:
         options.categoryMap[row.key] ||
+        ruleCategoryId(state.rules, state.categories, row.description, row.type) ||
         guessCategoryId(row.description, state.categories, row.type) ||
         options.defaultCategoryId,
       accountId: options.accountId,

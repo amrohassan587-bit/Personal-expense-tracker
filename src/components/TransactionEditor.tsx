@@ -4,6 +4,7 @@ import type { Transaction, TxKind, TxType } from "../types";
 import { useStore, uid } from "../lib/store";
 import { formatMoney, symbolOf, todayISO } from "../lib/format";
 import { allocate, roundMoney, toCents } from "../lib/money";
+import { matchingRule } from "../lib/rules";
 import { Button, Field, Sheet, useToast } from "./ui";
 import { CategoryIcon } from "./CategoryIcon";
 
@@ -38,6 +39,8 @@ export function TransactionEditor({
   const [type, setType] = useState<TxKind>("expense");
   const [amount, setAmount] = useState("");
   const [categoryId, setCategoryId] = useState("food");
+  /** Stops a payee rule from overriding a category the user picked by hand. */
+  const [categoryTouched, setCategoryTouched] = useState(false);
   const [accountId, setAccountId] = useState(state.accounts[0]?.id ?? "");
   const [toAccountId, setToAccountId] = useState(state.accounts[1]?.id ?? "");
   const [date, setDate] = useState(defaultDate ?? todayISO());
@@ -59,6 +62,7 @@ export function TransactionEditor({
       setTags((editing.tags ?? []).join(", "));
       setSplitsOn(!!editing.splits?.length);
       setSplits((editing.splits ?? []).map((split) => ({ categoryId: split.categoryId, amount: String(split.amount) })));
+      setCategoryTouched(true);
     } else {
       const firstExpense = state.categories.find((c) => c.type === "expense");
       setType("expense");
@@ -71,6 +75,7 @@ export function TransactionEditor({
       setTags("");
       setSplitsOn(false);
       setSplits([]);
+      setCategoryTouched(false);
     }
     // Intentionally only resets when the sheet opens or the edited item changes.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -83,6 +88,7 @@ export function TransactionEditor({
 
   const changeType = (next: TxKind) => {
     setType(next);
+    setCategoryTouched(false);
     if (next === "transfer") {
       setSplitsOn(false);
       if (toAccountId === accountId) {
@@ -281,7 +287,10 @@ export function TransactionEditor({
                     key={category.id}
                     type="button"
                     className={`cat-option ${selected ? "is-selected" : ""}`}
-                    onClick={() => setCategoryId(category.id)}
+                    onClick={() => {
+                      setCategoryId(category.id);
+                      setCategoryTouched(true);
+                    }}
                     style={
                       selected
                         ? {
@@ -426,7 +435,16 @@ export function TransactionEditor({
           className="input"
           placeholder="e.g. Whole Foods, rent, client payment"
           value={note}
-          onChange={(event) => setNote(event.target.value)}
+          onChange={(event) => {
+            const nextNote = event.target.value;
+            setNote(nextNote);
+            if (editing || categoryTouched || type === "transfer") return;
+            const rule = matchingRule(state.rules, nextNote);
+            const category = rule
+              ? state.categories.find((item) => item.id === rule.categoryId && item.type === type)
+              : undefined;
+            if (category) setCategoryId(category.id);
+          }}
         />
       </Field>
 

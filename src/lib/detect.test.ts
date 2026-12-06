@@ -14,8 +14,15 @@ const charge = (id: string, date: string, amount: number, note: string): Transac
 });
 
 const state = (transactions: Transaction[], recurring: Recurring[] = []): AppState => ({
-  schemaVersion: 2,
-  settings: { currency: "USD", theme: "system", name: "Test", autoBackup: true },
+  schemaVersion: 3,
+  settings: {
+    currency: "USD",
+    theme: "system",
+    name: "Test",
+    autoBackup: true,
+    onboarded: true,
+    autoPostBills: true,
+  },
   accounts: [{ id: "credit", name: "Card", kind: "credit", color: "#000", openingBalance: 0 }],
   categories: [
     { id: "subscriptions", name: "Subscriptions", type: "expense", icon: "tag", color: "#000" },
@@ -24,6 +31,7 @@ const state = (transactions: Transaction[], recurring: Recurring[] = []): AppSta
   budgets: [],
   recurring,
   goals: [],
+  rules: [],
 });
 
 const monthlyCharges = (note: string, amount = 15.49) =>

@@ -72,12 +72,23 @@ export interface Goal {
   deadline?: string;
 }
 
+/** Auto-categorisation: a payee fragment matched against a transaction note. */
+export interface Rule {
+  id: string;
+  pattern: string;
+  categoryId: string;
+}
+
 export interface Settings {
   currency: string;
   theme: "light" | "dark" | "system";
   name: string;
   /** Keep rolling local snapshots so a cleared browser never loses the ledger. */
   autoBackup: boolean;
+  /** False only until the first-run setup is completed. */
+  onboarded: boolean;
+  /** Log bills automatically once their due date arrives. */
+  autoPostBills: boolean;
   lastExportAt?: string;
 }
 
@@ -91,6 +102,7 @@ export interface AppState {
   budgets: Budget[];
   recurring: Recurring[];
   goals: Goal[];
+  rules: Rule[];
 }
 
 export type Page =

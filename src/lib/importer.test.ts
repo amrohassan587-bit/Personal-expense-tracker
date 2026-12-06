@@ -3,8 +3,15 @@ import type { AppState, Transaction } from "../types";
 import { markDuplicates, parseDateValue, parseStatement, toTransactions } from "./importer";
 
 const state = (transactions: Transaction[] = []): AppState => ({
-  schemaVersion: 2,
-  settings: { currency: "USD", theme: "system", name: "Test", autoBackup: true },
+  schemaVersion: 3,
+  settings: {
+    currency: "USD",
+    theme: "system",
+    name: "Test",
+    autoBackup: true,
+    onboarded: true,
+    autoPostBills: true,
+  },
   accounts: [{ id: "checking", name: "Everyday", kind: "checking", color: "#000", openingBalance: 0 }],
   categories: [
     { id: "groceries", name: "Groceries", type: "expense", icon: "tag", color: "#000" },
@@ -15,6 +22,7 @@ const state = (transactions: Transaction[] = []): AppState => ({
   budgets: [],
   recurring: [],
   goals: [],
+  rules: [],
 });
 
 describe("parseDateValue", () => {

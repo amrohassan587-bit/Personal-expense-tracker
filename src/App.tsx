@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { AnimatePresence, motion, MotionConfig } from "framer-motion";
 import {
   ArrowLeftRight,
@@ -17,8 +17,10 @@ import type { Page, Transaction } from "./types";
 import { StoreProvider, useStore } from "./lib/store";
 import { currentMonthKey, formatMoney, monthLabel } from "./lib/format";
 import { monthTransactions, totals } from "./lib/compute";
-import { Button, MonthStepper, Sheet, ToastProvider, spring } from "./components/ui";
+import { Button, MonthStepper, Sheet, ToastProvider, spring, useToast } from "./components/ui";
 import { TransactionEditor, type EditorPrefill } from "./components/TransactionEditor";
+import { Onboarding } from "./components/Onboarding";
+import { dueOccurrences } from "./lib/recurring";
 import { Overview } from "./pages/Overview";
 import { Transactions } from "./pages/Transactions";
 import { Budgets } from "./pages/Budgets";
@@ -64,6 +66,28 @@ function useInitialShare(): EditorPrefill | null {
     if (!note && !amount) return null;
     return { note: note.slice(0, 140), amount };
   }, []);
+}
+
+/**
+ * Posts bills whose due date has arrived, once per launch. Reopening the app
+ * after a break backfills each missed period instead of skipping it.
+ */
+function BillPoster() {
+  const { state, dispatch } = useStore();
+  const { toast } = useToast();
+  const posted = useRef(false);
+
+  useEffect(() => {
+    if (posted.current || !state.settings.onboarded || !state.settings.autoPostBills) return;
+    const due = dueOccurrences(state);
+    if (due.length === 0) return;
+    posted.current = true;
+    const count = due.reduce((total, entry) => total + entry.dates.length, 0);
+    dispatch({ type: "recurring/postDue" });
+    toast(`${count} recurring ${count === 1 ? "payment" : "payments"} posted`);
+  }, [state, dispatch, toast]);
+
+  return null;
 }
 
 /** Keeps a rolling local snapshot without blocking the UI. */
@@ -380,6 +404,8 @@ function Shell() {
         </div>
       </Sheet>
 
+      {!state.settings.onboarded && <Onboarding onAddFirst={openNew} />}
+
       <TransactionEditor
         open={editorOpen}
         onClose={() => {
@@ -400,6 +426,7 @@ export default function App() {
       <ThemeSync />
       <BackupKeeper />
       <ToastProvider>
+        <BillPoster />
         <MotionConfig reducedMotion="user">
           <Shell />
         </MotionConfig>

@@ -6,7 +6,7 @@ A local-first personal expense tracker with a smooth, Apple-inspired interface. 
 
 | | |
 | --- | --- |
-| **Android** | **[Download the latest APK](https://github.com/amrohassan587-bit/Personal-expense-tracker/raw/main/release/ledger-latest.apk)** (v1.1.0, ~0.2 MB, Android 10 and newer) |
+| **Android** | **[Download the latest APK](https://github.com/amrohassan587-bit/Personal-expense-tracker/raw/main/release/ledger-latest.apk)** (v1.2.0, ~0.2 MB, Android 10 and newer) |
 | **iPhone / iPad** | [Open Ledger in Safari](https://ledger-expense-tracker-vvaiic.freebuff.site) → Share → **Add to Home Screen** · [TestFlight build guide](docs/ios.md) |
 | **Open the website** | https://ledger-expense-tracker-vvaiic.freebuff.site |
 | **Download the source** | https://github.com/amrohassan587-bit/Personal-expense-tracker/archive/refs/heads/main.zip |

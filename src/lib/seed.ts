@@ -387,21 +387,36 @@ export function buildSeedState(): AppState {
   ];
 
   return {
-    schemaVersion: 2,
-    settings: { currency: "USD", theme: "system", name: "Alex", autoBackup: true },
+    schemaVersion: 3,
+    settings: {
+      currency: "USD",
+      theme: "system",
+      name: "Alex",
+      autoBackup: true,
+      onboarded: true,
+      autoPostBills: true,
+    },
     accounts: ACCOUNTS,
     categories: [...EXPENSE_CATEGORIES, ...INCOME_CATEGORIES],
     transactions,
     budgets: BUDGETS,
     recurring,
     goals,
+    rules: [],
   };
 }
 
 export function buildEmptyState(): AppState {
   return {
-    schemaVersion: 2,
-    settings: { currency: "USD", theme: "system", name: "You", autoBackup: true },
+    schemaVersion: 3,
+    settings: {
+      currency: "USD",
+      theme: "system",
+      name: "You",
+      autoBackup: true,
+      onboarded: false,
+      autoPostBills: true,
+    },
     accounts: [
       { id: "checking", name: "Everyday", kind: "checking", color: "#0a84ff", openingBalance: 0 },
       { id: "savings", name: "Savings", kind: "savings", color: "#30d158", openingBalance: 0 },
@@ -412,5 +427,6 @@ export function buildEmptyState(): AppState {
     budgets: [],
     recurring: [],
     goals: [],
+    rules: [],
   };
 }

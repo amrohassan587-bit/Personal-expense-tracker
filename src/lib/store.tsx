@@ -18,14 +18,16 @@ import type {
   Transaction,
 } from "../types";
 import { buildEmptyState, buildSeedState } from "./seed";
-import { transactionSignature } from "./importer";
-import { addDays, addMonths, addYears, todayISO } from "./format";
+import { todayISO } from "./format";
 import { roundMoney } from "./money";
+import { mergeById, mergeTransactions } from "./merge";
+import { applyRulesToTransactions } from "./rules";
+import { dueDates, nextDateAfter } from "./recurring";
 
 const STORAGE_KEY = "ledger.state.v1";
 
 /** Bump when the persisted shape changes, and extend `normalizeState`. */
-export const SCHEMA_VERSION = 2;
+export const SCHEMA_VERSION = 3;
 
 export function uid(prefix = "tx"): string {
   const random =
@@ -51,6 +53,10 @@ export type Action =
   | { type: "recurring/remove"; id: string }
   | { type: "recurring/toggle"; id: string }
   | { type: "recurring/pay"; id: string }
+  | { type: "recurring/postDue" }
+  | { type: "rule/save"; rule: import("../types").Rule }
+  | { type: "rule/remove"; id: string }
+  | { type: "rules/apply" }
   | { type: "category/add"; category: Category }
   | { type: "settings/update"; patch: Partial<Settings> }
   | { type: "data/replace"; state: AppState }
@@ -124,6 +130,9 @@ export function normalizeState(raw: unknown): AppState | null {
       theme: value.settings?.theme ?? base.settings.theme,
       name: value.settings?.name ?? base.settings.name,
       autoBackup: value.settings?.autoBackup !== false,
+      // Older backups predate onboarding, so only an explicit false re-runs it.
+      onboarded: value.settings?.onboarded !== false,
+      autoPostBills: value.settings?.autoPostBills !== false,
       lastExportAt: value.settings?.lastExportAt,
     },
     categories,
@@ -182,13 +191,20 @@ export function normalizeState(raw: unknown): AppState | null {
             color: g.color ?? "#0a84ff",
           }))
       : [],
+    rules: Array.isArray(value.rules)
+      ? value.rules
+          .filter((r) => r && r.id && typeof r.pattern === "string" && r.pattern.trim())
+          .filter((r) => categories.some((c) => c.id === r.categoryId))
+          .map((r) => ({ id: r.id, pattern: r.pattern.trim(), categoryId: r.categoryId }))
+      : [],
   };
 }
 
 function loadState(): AppState {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
-    if (!raw) return buildSeedState();
+    // A fresh install starts empty and shows setup; demo data is opt-in there.
+    if (!raw) return buildEmptyState();
     const parsed = normalizeState(JSON.parse(raw));
     if (parsed) return parsed;
   } catch {
@@ -201,51 +217,9 @@ function loadState(): AppState {
   } catch {
     /* storage may be unavailable */
   }
-  return buildSeedState();
+  return buildEmptyState();
 }
 
-function advanceRecurring(dateISO: string, frequency: Recurring["frequency"]): string {
-  if (frequency === "weekly") return addDays(dateISO, 7);
-  if (frequency === "yearly") return addYears(dateISO, 1);
-  return addMonths(dateISO, 1);
-}
-
-/**
- * Merges transactions while dropping duplicates that can appear when restoring a
- * backup from another device: same id, same imported external id, or the same
- * date/amount/payee signature. Existing entries always win.
- */
-function mergeTransactions(
-  current: Transaction[],
-  incoming: Transaction[] | undefined,
-): Transaction[] {
-  if (!incoming || incoming.length === 0) return current;
-  const seenIds = new Set(current.map((item) => item.id));
-  const seenExternal = new Set(
-    current.map((item) => item.externalId).filter((value): value is string => !!value),
-  );
-  const seenSignatures = new Set(current.map((item) => transactionSignature(item)));
-  const additions: Transaction[] = [];
-  for (const item of incoming) {
-    if (!item || !item.id) continue;
-    if (seenIds.has(item.id)) continue;
-    if (item.externalId && seenExternal.has(item.externalId)) continue;
-    const signature = transactionSignature(item);
-    if (seenSignatures.has(signature)) continue;
-    seenIds.add(item.id);
-    if (item.externalId) seenExternal.add(item.externalId);
-    seenSignatures.add(signature);
-    additions.push(item);
-  }
-  return [...current, ...additions];
-}
-
-/** Adds records by id: existing entries win, new ones are appended. */
-function mergeById<T extends { id: string }>(current: T[], incoming: T[] | undefined): T[] {
-  if (!incoming || incoming.length === 0) return current;
-  const seen = new Set(current.map((item) => item.id));
-  return [...current, ...incoming.filter((item) => item && item.id && !seen.has(item.id))];
-}
 
 function reducer(state: AppState, action: Action): AppState {
   switch (action.type) {
@@ -336,7 +310,7 @@ function reducer(state: AppState, action: Action): AppState {
         amount: item.amount,
         categoryId: item.categoryId,
         accountId: item.accountId,
-        date: todayISO(),
+        date: item.nextDate,
         note: item.name,
         recurringId: item.id,
       };
@@ -344,10 +318,51 @@ function reducer(state: AppState, action: Action): AppState {
         ...state,
         transactions: [tx, ...state.transactions],
         recurring: state.recurring.map((r) =>
-          r.id === item.id ? { ...r, nextDate: advanceRecurring(r.nextDate, r.frequency) } : r,
+          r.id === item.id ? { ...r, nextDate: nextDateAfter(r.nextDate, r.frequency, 1) } : r,
         ),
       };
     }
+    case "recurring/postDue": {
+      // Backfills every missed date, so reopening the app after a break still
+      // leaves the ledger with one entry per bill period.
+      const today = todayISO();
+      const additions: Transaction[] = [];
+      const recurring = state.recurring.map((item) => {
+        const dates = dueDates(item, today);
+        if (dates.length === 0) return item;
+        for (const date of dates) {
+          additions.push({
+            id: uid(),
+            type: item.type,
+            amount: item.amount,
+            categoryId: item.categoryId,
+            accountId: item.accountId,
+            date,
+            note: item.name,
+            recurringId: item.id,
+          });
+        }
+        return {
+          ...item,
+          nextDate: nextDateAfter(item.nextDate, item.frequency, dates.length),
+        };
+      });
+      if (additions.length === 0) return state;
+      return { ...state, transactions: [...additions, ...state.transactions], recurring };
+    }
+    case "rule/save": {
+      const exists = state.rules.some((rule) => rule.id === action.rule.id);
+      return {
+        ...state,
+        rules: exists
+          ? state.rules.map((rule) => (rule.id === action.rule.id ? action.rule : rule))
+          : [...state.rules, action.rule],
+      };
+    }
+    case "rule/remove":
+      return { ...state, rules: state.rules.filter((rule) => rule.id !== action.id) };
+    case "rules/apply":
+      return { ...state, transactions: applyRulesToTransactions(state) };
     case "category/add":
       return { ...state, categories: [...state.categories, action.category] };
     case "settings/update":
@@ -369,14 +384,28 @@ function reducer(state: AppState, action: Action): AppState {
         ],
         recurring: mergeById(state.recurring, incoming.recurring),
         goals: mergeById(state.goals, incoming.goals),
+        rules: mergeById(state.rules, incoming.rules),
         // Keep the local name and theme for records the user already had.
         settings: state.settings,
       };
     }
     case "data/load-demo":
       return buildSeedState();
-    case "data/erase":
-      return buildEmptyState();
+    case "data/erase": {
+      // Keep the profile the user already set up; only the ledger is cleared.
+      const empty = buildEmptyState();
+      return {
+        ...empty,
+        settings: {
+          ...empty.settings,
+          currency: state.settings.currency,
+          theme: state.settings.theme,
+          name: state.settings.name,
+          autoBackup: state.settings.autoBackup,
+          onboarded: true,
+        },
+      };
+    }
     default:
       return state;
   }
@@ -411,4 +440,4 @@ export function useStore(): StoreValue {
   return value;
 }
 
-export { STORAGE_KEY, mergeById };
+export { STORAGE_KEY, mergeById, mergeTransactions };

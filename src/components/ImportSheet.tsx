@@ -11,6 +11,7 @@ import {
   type ImportRow,
   type ParsedStatement,
 } from "../lib/importer";
+import { ruleCategoryId } from "../lib/rules";
 import { Button, Field, Sheet, useToast } from "./ui";
 
 /**
@@ -50,7 +51,9 @@ export function ImportSheet({ open, onClose }: { open: boolean; onClose: () => v
       setError(result.rows.length === 0 ? result.warnings[0] ?? "No transactions found." : "");
       const guessed: Record<string, string> = {};
       for (const row of marked) {
-        guessed[row.key] = guessCategoryId(row.description, state.categories, row.type);
+        guessed[row.key] =
+          ruleCategoryId(state.rules, state.categories, row.description, row.type) ??
+          guessCategoryId(row.description, state.categories, row.type);
       }
       setCategoryMap(guessed);
       setExcluded(new Set());

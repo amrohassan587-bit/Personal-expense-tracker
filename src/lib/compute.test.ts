@@ -11,8 +11,15 @@ const tx = (partial: Partial<Transaction> & Pick<Transaction, "id" | "type" | "a
 });
 
 const state = (transactions: Transaction[]): AppState => ({
-  schemaVersion: 2,
-  settings: { currency: "USD", theme: "system", name: "Test", autoBackup: true },
+  schemaVersion: 3,
+  settings: {
+    currency: "USD",
+    theme: "system",
+    name: "Test",
+    autoBackup: true,
+    onboarded: true,
+    autoPostBills: true,
+  },
   accounts: [
     { id: "checking", name: "Everyday", kind: "checking", color: "#000", openingBalance: 1000 },
     { id: "savings", name: "Savings", kind: "savings", color: "#000", openingBalance: 500 },
@@ -26,6 +33,7 @@ const state = (transactions: Transaction[]): AppState => ({
   budgets: [{ categoryId: "food", amount: 100 }],
   recurring: [],
   goals: [],
+  rules: [],
 });
 
 describe("totals", () => {
